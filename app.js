@@ -1521,6 +1521,7 @@ function routeOut() {   // 音量つまみ → (100% より上なら おさえ) 
 }
 // 小さな音を聞きやすく：大きい音をおさえ、全体を持ち上げる（音の通り道に「圧縮」の部品をはさむ）
 let comp = !!loadJson('mp_comp', false);
+if (appleTouch) comp = false;   // v32：iPad では使わない（音量の仕組みを通すと声が遅れるため）
 function routeAudio() {
   if (!srcNode) return;
   try {
