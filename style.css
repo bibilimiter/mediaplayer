@@ -263,3 +263,4 @@ label.btn.addsub { display: flex; }
   opacity: 0; transition: opacity .25s; z-index: 2; }
 .minibar i { display: block; height: 100%; width: 100%; background: rgba(255,255,255,.9); transform-origin: left center; transform: scaleX(0); }
 #player.hidectl.minion .minibar { opacity: 1; }
+#avBox .btn { font-size: 13px; line-height: 1.3; }
