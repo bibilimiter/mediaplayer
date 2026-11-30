@@ -1497,6 +1497,9 @@ if (![1, 2, 3].includes(boostMax)) boostMax = 2;
 let vol = loadJson('mp_vol', 1);
 if (!(vol >= 0 && vol <= 3)) vol = 1;
 vol = Math.min(vol, boostMax);
+// v32：iPad では、アプリの音量（上下になぞる・ブースト）を使わない。音量の仕組みを通すと、iPad の Safari では声が遅れるため
+// （2026-11-30 本人の iPad で確認：「ふつう」の通り道ならずれない）。音の大きさは本体の音量ボタンで変える
+if (appleTouch) vol = 1;
 let actx = null, gainNode = null, srcNode = null, compNode = null, makeupNode = null, limNode = null, limOn = false;
 function routeOut() {   // 音量つまみ → (100% より上なら おさえ) → スピーカー
   if (!gainNode) return;
@@ -1705,6 +1708,7 @@ function posToVol(p) { return p <= 1 ? p : p <= 1 + VOL_STOP ? 1 : p - VOL_STOP;
 function volToPos(v) { return v < 1 ? v : v === 1 ? 1 : v + VOL_STOP; }
 let vs = null, volSwipeEnd = 0;
 $('stage').addEventListener('touchstart', (ev) => {
+  if (appleTouch) { vs = null; return; }   // v32：iPad では上下になぞって音量を変えない（声が遅れるため）
   if (ev.touches.length !== 1) { vs = null; return; }
   const t = ev.touches[0];
   vs = { x: t.clientX, y: t.clientY, v: volToPos(vol), on: false };
@@ -1753,6 +1757,7 @@ window.addEventListener('pagehide', () => { if (cur) savePos(false); });
 
 // ---------------- はじめ ----------------
 if (appleTouch && isStandalone()) document.documentElement.classList.add('iosapp');
+if (appleTouch) document.documentElement.classList.add('ios');   // iPad では出さない部品（.noios）をかくす
 // 版数：sw.js がしまった入れ物の名前（mp-v11 など）から出す
 function showVersion() {
   if (!window.caches) return;
