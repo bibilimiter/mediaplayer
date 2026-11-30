@@ -1559,6 +1559,32 @@ video.addEventListener('play', ensureAudio);
 // iPad は、指をはなしたときでないと音の準備（resume）が効かないことがあるので、そのたびに確かめる
 for (const n of ['touchend', 'click']) $('player').addEventListener(n, () => { if (actx && actx.state !== 'running') actx.resume().catch(() => { }); }, { capture: true });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && actx && actx.state !== 'running') actx.resume().catch(() => { }); });
+// 音ズレ直し：音を Web Audio（音量つまみ）に通しているとき、iPad の Safari では長く再生するうちに音が少しずつ遅れることがある
+// （2026-11-30、音量ブースト 200% で映画を見て、1時間ほどで音ズレ）。動画を同じ場所に移動し直すと、音と絵が合いなおす
+// 1. 動画の進みと音の時計（actx.currentTime）を見比べ、0.12秒以上ちがってきたら合わせ直す
+// 2. 時計に出ないずれもあるので、Web Audio に通しているときは、15分続けて再生するごとにも合わせ直す（ほんの一瞬止まることがある）
+const RESYNC_DRIFT = 0.12, RESYNC_EVERY = 15 * 60;
+let syncBase = null, syncPlayed = 0, syncLastV = null;
+function resetSync() { syncBase = null; syncLastV = null; }
+function resync() {
+  resetSync(); syncPlayed = 0;
+  const t = video.currentTime;
+  if (!(t > 0.5) || !(video.duration - t > 2)) return;
+  video.currentTime = t;
+}
+setInterval(() => {
+  if (!actx || !srcNode || actx.state !== 'running' || video.paused || video.ended || video.seeking || video.readyState < 3) { resetSync(); return; }
+  const v = video.currentTime, a = actx.currentTime, r = video.playbackRate || 1;
+  if (syncLastV !== null) {
+    const dv = v - syncLastV;
+    if (dv > 0 && dv < 10 * r) syncPlayed += dv / r;
+  }
+  syncLastV = v;
+  if (!syncBase || syncBase.r !== r) syncBase = { v, a, r };
+  else if (Math.abs((a - syncBase.a) * r - (v - syncBase.v)) > RESYNC_DRIFT) { resync(); return; }
+  if (syncPlayed >= RESYNC_EVERY) resync();
+}, 2000);
+for (const n of ['seeked', 'play', 'pause', 'ratechange', 'waiting', 'emptied', 'loadedmetadata']) video.addEventListener(n, resetSync);
 
 // 1本の指で上へなぞると音量を上げ、下へなぞると下げる（画面のどこでもよい）。画面の高さの半分で 0%→100%
 // 100% のところで少し止まる（うっかりブーストにならないように）。そのまま上へなぞると 100% より大きくなる
