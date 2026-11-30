@@ -1610,7 +1610,7 @@ for (const n of ['seeked', 'play', 'pause', 'ratechange', 'waiting', 'emptied', 
 // aud は、遅れる分（audLead）だけ先の場所を再生させて、聞こえるときにちょうど絵と合うようにする。
 // 遅れる量は「字幕・音声」→「音のずれ直し」で 0.05 秒ずつ変えられる（mp_avadj、端末で1つ。はじめは AV_DEFAULT）
 // 音量 100%・小さな音を聞きやすくオフのままなら、今までどおり Web Audio を使わない（遅れない）
-const splitAudio = appleTouch || /[?&]split=1/.test(location.search);   // split=1 は、パソコンで試すため
+const splitAudio = /[?&]split=1/.test(location.search);   // v30：iPad でコマ送りになったため、ふだんは使わない（?split=1 で試せる）
 const AV_DEFAULT = 0.1;   // 推測の初期値（実機で合わせてもらう）
 let avAdj = Number(loadJson('mp_avadj', AV_DEFAULT));
 if (!isFinite(avAdj)) avAdj = AV_DEFAULT;
