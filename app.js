@@ -663,6 +663,7 @@ async function openPlayer(meta) {
   const pos = loadJson('mp_pos_' + meta.id, null);
   const startAt = pos && !pos.done && pos.t > 5 ? pos.t : 0;
   video.src = curUrl;
+  audSrc();
   video.addEventListener('loadedmetadata', function f() {
     video.removeEventListener('loadedmetadata', f);
     video.defaultPlaybackRate = speed; video.playbackRate = speed;   // 動画を入れたあとに設定しないと 1.0 にもどる
@@ -693,6 +694,7 @@ function closePlayer() {
   savePos(false);
   video.pause();
   video.removeAttribute('src'); video.load();
+  audClear();
   if (curUrl) URL.revokeObjectURL(curUrl);
   clearPcAudio();
   if (cur && cur.direct) cur.body = null;
@@ -1151,6 +1153,7 @@ function selectAudio(i, save) {
   const list = audioTracks();
   if (!list[i]) return;
   list.forEach((t, j) => { t.enabled = j === i; });
+  audTrack(i);
   if (save && cur) saveJson('mp_aud_' + cur.id, i);
 }
 
@@ -1178,6 +1181,8 @@ function buildSubPanel() {
   }
   $('subOffBox').hidden = !subSel;
   $('subOffVal').textContent = (subOff > 0 ? '＋' : subOff < 0 ? '−' : '') + Math.abs(subOff).toFixed(1) + '秒' + (subOff > 0 ? '（おそく）' : subOff < 0 ? '（はやく）' : '');
+  $('avBox').hidden = !audOn();
+  $('avVal').textContent = Math.round(audLead() * 100) / 100 + '秒 先に鳴らしています';
   $('compBtn').textContent = '小さな音を聞きやすく：' + (comp ? 'オン' : 'オフ');
   $('compBtn').className = 'btn' + (comp ? ' primary' : '');
   const bl = $('boostList');
@@ -1226,6 +1231,15 @@ $('subOffPlus').onclick = (ev) => { ev.stopPropagation(); moveSubOff(0.1); };
 $('subOffMinus1').onclick = (ev) => { ev.stopPropagation(); moveSubOff(-1); };
 $('subOffPlus1').onclick = (ev) => { ev.stopPropagation(); moveSubOff(1); };
 $('subOffReset').onclick = (ev) => { ev.stopPropagation(); moveSubOff(null); };
+function moveAvAdj(d) {
+  avAdj = d == null ? AV_DEFAULT : Math.round((avAdj + d) * 100) / 100;
+  avAdj = Math.max(-0.5, Math.min(1.5, avAdj));
+  saveJson('mp_avadj', avAdj);
+  audSync(true); buildSubPanel();
+}
+$('avEarly').onclick = (ev) => { ev.stopPropagation(); moveAvAdj(0.05); };
+$('avLate').onclick = (ev) => { ev.stopPropagation(); moveAvAdj(-0.05); };
+$('avReset').onclick = (ev) => { ev.stopPropagation(); moveAvAdj(null); };
 $('compBtn').onclick = (ev) => { ev.stopPropagation(); setComp(!comp); buildSubPanel(); flashMark('小さな音を聞きやすく：' + (comp ? 'オン' : 'オフ')); };
 $('subInput').onchange = async (ev) => {
   const f = ev.target.files && ev.target.files[0];
@@ -1526,12 +1540,14 @@ function ensureAudio() {   // 指で操作したとき（再生ボタンなど�
     actx = new AC();
     gainNode = actx.createGain();
     gainNode.gain.value = vol;
-    srcNode = actx.createMediaElementSource(video);
+    // iPad では、音は見えない再生係（aud）から通す（下の「音の遅れ直し」）。絵の動画（video）は音を消す
+    srcNode = actx.createMediaElementSource(splitAudio ? makeAud() : video);
+    if (splitAudio) { video.muted = true; audSrc(); }
     gainNode.connect(actx.destination); limOn = false;
     routeOut();
     routeAudio();
     if (actx.state !== 'running') actx.resume().catch(() => { });
-  } catch (e) { actx = null; gainNode = null; srcNode = null; }
+  } catch (e) { actx = null; gainNode = null; srcNode = null; if (aud) video.muted = false; }
 }
 function setVol(v, show) {
   vol = Math.max(0, Math.min(boostMax, Math.round(v * 100) / 100));
@@ -1573,7 +1589,7 @@ function resync() {
   video.currentTime = t;
 }
 setInterval(() => {
-  if (!actx || !srcNode || actx.state !== 'running' || video.paused || video.ended || video.seeking || video.readyState < 3) { resetSync(); return; }
+  if (!actx || !srcNode || splitAudio || actx.state !== 'running' || video.paused || video.ended || video.seeking || video.readyState < 3) { resetSync(); return; }
   const v = video.currentTime, a = actx.currentTime, r = video.playbackRate || 1;
   if (syncLastV !== null) {
     const dv = v - syncLastV;
@@ -1585,6 +1601,91 @@ setInterval(() => {
   if (syncPlayed >= RESYNC_EVERY) resync();
 }, 2000);
 for (const n of ['seeked', 'play', 'pause', 'ratechange', 'waiting', 'emptied', 'loadedmetadata']) video.addEventListener(n, resetSync);
+
+// ---------------- v29：iPad の音の遅れ直し ----------------
+// iPad の Safari は、動画の音を Web Audio（音量つまみ・ブースト・小さな音を聞きやすく）に通すと、
+// その分だけ音が絵より遅れて聞こえる（2026-11-30、本人の iPad 本体スピーカーで、どの動画も最初から。ほかのアプリ・パソコンではずれない）。
+// WebKit の不具合として知られている（bugs.webkit.org 204228・221334）。遅れる量は端末しだいで、ページからは分からない
+// そこで iPad では、絵を出す動画（video）は音を消し、音は見えない再生係（aud）から Web Audio に通す。
+// aud は、遅れる分（audLead）だけ先の場所を再生させて、聞こえるときにちょうど絵と合うようにする。
+// 遅れる量は「字幕・音声」→「音のずれ直し」で 0.05 秒ずつ変えられる（mp_avadj、端末で1つ。はじめは AV_DEFAULT）
+// 音量 100%・小さな音を聞きやすくオフのままなら、今までどおり Web Audio を使わない（遅れない）
+const splitAudio = appleTouch || /[?&]split=1/.test(location.search);   // split=1 は、パソコンで試すため
+const AV_DEFAULT = 0.1;   // 推測の初期値（実機で合わせてもらう）
+let avAdj = Number(loadJson('mp_avadj', AV_DEFAULT));
+if (!isFinite(avAdj)) avAdj = AV_DEFAULT;
+let aud = null, audWant = false, audFix = false;
+function makeAud() {
+  if (aud) return aud;
+  aud = document.createElement('audio');
+  aud.preload = 'auto';
+  aud.setAttribute('playsinline', '');
+  try { aud.preservesPitch = true; } catch (e) { }
+  // 画面の外（ロック画面・イヤホンのボタンなど）から音だけ止められた／始められたら、絵もそれに合わせる
+  aud.addEventListener('pause', () => { if (audWant && !aud.ended && !video.paused) { audWant = false; video.pause(); } });
+  aud.addEventListener('play', () => { if (!audWant && video.paused && cur) { audWant = true; video.play().catch(() => { }); } });
+  aud.addEventListener('loadedmetadata', () => {
+    const at = audioTracks();
+    const i = at.findIndex((t) => t.enabled);
+    if (i >= 0) audTrack(i);
+    audSync(true);
+  });
+  return aud;
+}
+function audOn() { return !!(aud && srcNode && cur); }
+function audSrc() {   // いまの動画を aud にも入れる
+  if (!aud || !srcNode || !curUrl) return;
+  if (aud.getAttribute('src') !== curUrl) { audWant = false; aud.pause(); aud.src = curUrl; }
+}
+function audClear() {
+  if (!aud) return;
+  audWant = false; aud.pause();
+  aud.removeAttribute('src'); aud.load();
+}
+function audTrack(i) {   // 音声（日本語・英語など）の切り替えを aud にも
+  const at = aud && aud.audioTracks;
+  if (!at || at.length < 2 || !at[i]) return;
+  for (let j = 0; j < at.length; j++) at[j].enabled = j === i;
+}
+function audLead() {   // 何秒先を鳴らすか ＝ 音の通り道の遅れ（ページから分かる分）＋ 手で合わせた分
+  const auto = actx ? (actx.baseLatency || 0) + (actx.outputLatency || 0) : 0;
+  return Math.max(0, auto + avAdj);
+}
+function audSync(jump) {
+  if (!audOn()) return;
+  const r = video.playbackRate || 1;
+  const run = !video.paused && !video.ended && !video.seeking && video.readyState >= 3 && actx.state === 'running';
+  const target = video.currentTime + audLead() * r;
+  if (!run) {
+    if (!aud.paused) { audWant = false; aud.pause(); }
+    if (jump && aud.readyState >= 1 && Math.abs(aud.currentTime - target) > 0.02) aud.currentTime = target;
+    return;
+  }
+  if (aud.readyState < 1 || aud.seeking) return;
+  if (aud.ended && target < aud.duration - 0.5) { aud.currentTime = target; }
+  else if (aud.ended || target >= (aud.duration || Infinity)) return;
+  if (aud.paused) {
+    if (Math.abs(aud.currentTime - target) > 0.03) aud.currentTime = target;
+    aud.defaultPlaybackRate = r; aud.playbackRate = r;
+    audWant = true; aud.play().catch(() => { audWant = false; });
+    return;
+  }
+  const err = aud.currentTime - target;   // ＋なら音が先に行きすぎ、−なら遅れ
+  let want = r;
+  if (jump || Math.abs(err) > 0.3) { aud.currentTime = target; audFix = false; }
+  else {
+    // 少しのずれは、音の速さをほんの少し（最大 5%）変えて、聞いて分からないように合わせる
+    if (Math.abs(err) > 0.04) audFix = true; else if (Math.abs(err) < 0.01) audFix = false;
+    if (audFix) want = r * (1 - Math.max(-0.05, Math.min(0.05, err * 0.5)));
+  }
+  if (Math.abs(aud.playbackRate - want) > 0.001) aud.playbackRate = want;
+}
+setInterval(() => audSync(false), 250);
+for (const n of ['play', 'playing', 'pause', 'waiting', 'ratechange', 'ended']) video.addEventListener(n, () => audSync(false));
+video.addEventListener('seeking', () => audSync(true));
+video.addEventListener('seeked', () => audSync(true));
+// iPad は、指で操作したときでないと音を始められないことがあるので、指をはなしたときにも確かめる
+for (const n of ['touchend', 'click']) $('player').addEventListener(n, () => audSync(false), { capture: true });
 
 // 1本の指で上へなぞると音量を上げ、下へなぞると下げる（画面のどこでもよい）。画面の高さの半分で 0%→100%
 // 100% のところで少し止まる（うっかりブーストにならないように）。そのまま上へなぞると 100% より大きくなる
