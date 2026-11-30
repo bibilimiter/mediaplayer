@@ -1183,6 +1183,9 @@ function buildSubPanel() {
   $('subOffVal').textContent = (subOff > 0 ? '＋' : subOff < 0 ? '−' : '') + Math.abs(subOff).toFixed(1) + '秒' + (subOff > 0 ? '（おそく）' : subOff < 0 ? '（はやく）' : '');
   $('avBox').hidden = !audOn();
   $('avVal').textContent = Math.round(audLead() * 100) / 100 + '秒 先に鳴らしています';
+  // いまの音の通り道（v31）：音量の仕組み（Web Audio）を通っていると、iPad では声が遅れることがある
+  $('routeInfo').textContent = '音の通り道：' + (srcNode ? '音量の仕組みを通っています（iPad では声が少し遅れることがあります）' : 'ふつう（音量の仕組みは通っていません）');
+  $('routeReset').hidden = !srcNode;
   $('compBtn').textContent = '小さな音を聞きやすく：' + (comp ? 'オン' : 'オフ');
   $('compBtn').className = 'btn' + (comp ? ' primary' : '');
   const bl = $('boostList');
@@ -1240,6 +1243,14 @@ function moveAvAdj(d) {
 $('avEarly').onclick = (ev) => { ev.stopPropagation(); moveAvAdj(0.05); };
 $('avLate').onclick = (ev) => { ev.stopPropagation(); moveAvAdj(-0.05); };
 $('avReset').onclick = (ev) => { ev.stopPropagation(); moveAvAdj(null); };
+// 一度音量の仕組みを通すと、開き直すまで外せない。音量 100%・聞きやすくオフにして、同じ動画を開き直す
+$('routeReset').onclick = (ev) => {
+  ev.stopPropagation();
+  vol = 1; saveJson('mp_vol', 1);
+  comp = false; saveJson('mp_comp', false);
+  if (cur) { savePos(false); try { sessionStorage.setItem('mp_reopen', cur.id); } catch (e) { } }
+  location.reload();
+};
 $('compBtn').onclick = (ev) => { ev.stopPropagation(); setComp(!comp); buildSubPanel(); flashMark('小さな音を聞きやすく：' + (comp ? 'オン' : 'オフ')); };
 $('subInput').onchange = async (ev) => {
   const f = ev.target.files && ev.target.files[0];
@@ -1760,4 +1771,10 @@ $('homeClose').onclick = () => { $('homeBar').hidden = true; };
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   navigator.serviceWorker.register('sw.js').catch(() => { });
 }
-renderLibrary().catch((e) => showMsg('棚を開けませんでした：' + errText(e)));
+renderLibrary().then(() => {
+  // 「ふつうの通り道にもどす」で開き直したときは、同じ動画を開く（再生は ▶ で）
+  let id = null;
+  try { id = sessionStorage.getItem('mp_reopen'); sessionStorage.removeItem('mp_reopen'); } catch (e) { }
+  const m = id && metas.find((x) => x.id === id);
+  if (m) openPlayer(m);
+}).catch((e) => showMsg('棚を開けませんでした：' + errText(e)));
