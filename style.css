@@ -263,4 +263,6 @@ label.btn.addsub { display: flex; }
   opacity: 0; transition: opacity .25s; z-index: 2; }
 .minibar i { display: block; height: 100%; width: 100%; background: rgba(255,255,255,.9); transform-origin: left center; transform: scaleX(0); }
 #player.hidectl.minion .minibar { opacity: 1; }
+.routeinfo { font-size: 13px; color: var(--sub); margin: 8px 0; line-height: 1.5; }
+#routeReset { font-size: 13px; line-height: 1.4; margin-bottom: 8px; }
 #avBox .btn { font-size: 13px; line-height: 1.3; }
