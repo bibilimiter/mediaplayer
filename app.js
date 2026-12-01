@@ -364,7 +364,77 @@ let folders = loadJson('mp_folders', []);
 let curFolder = null;   // いま開いているフォルダ（null は棚のいちばん上）
 const saveFolders = () => saveJson('mp_folders', folders);
 
+// 棚の見せ方：grid 絵で並べる / list 名前の一覧（v33）
+let viewMode = loadJson('mp_view', 'grid');
+if (viewMode !== 'list') viewMode = 'grid';
+function setViewSeg() {
+  for (const b of $('viewSeg').querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === viewMode);
+  $('videos').classList.toggle('list', viewMode === 'list');
+}
+for (const b of $('viewSeg').querySelectorAll('button')) b.onclick = () => {
+  if (viewMode === b.dataset.v) return;
+  viewMode = b.dataset.v; saveJson('mp_view', viewMode); setViewSeg(); renderLibrary();
+};
+setViewSeg();
+// 名前の一覧の1行（動画）
+function videoRow(m) {
+  const pos = loadJson('mp_pos_' + m.id, null);
+  const row = document.createElement('div');
+  row.className = 'lrow';
+  const ic = document.createElement('span'); ic.className = 'lic'; ic.innerHTML = ICON_FILM;
+  const body = document.createElement('div'); body.className = 'lbody';
+  const t = document.createElement('div'); t.className = 'lt'; t.textContent = m.name;
+  const info = document.createElement('div'); info.className = 'li';
+  const parts = [];
+  if (m.duration) parts.push(fmtTime(m.duration));
+  if (pos && pos.done) parts.push('見終わり');
+  else if (pos && pos.t > 0) parts.push(fmtTime(pos.t) + ' から');
+  if (m.subs && m.subs.length) parts.push('字幕');
+  if (query() && m.folder) parts.push('フォルダ「' + m.folder + '」');
+  info.textContent = parts.join(' ・ ');
+  body.append(t, info);
+  if (pos && !pos.done && pos.t > 0 && m.duration) {
+    const bar = document.createElement('div'); bar.className = 'lbar';
+    const i = document.createElement('i'); i.style.width = Math.min(100, pos.t / m.duration * 100) + '%';
+    bar.appendChild(i); body.appendChild(bar);
+  }
+  const more = document.createElement('button'); more.className = 'btn dots'; more.innerHTML = ICON_DOTS;
+  more.setAttribute('aria-label', '移す・消す'); more.title = '移す・消す';
+  more.onclick = (ev) => { ev.stopPropagation(); openAct(m); };
+  // 右がわ：大きさと、取りこんだ日
+  const side = document.createElement('div'); side.className = 'lside';
+  const sz = document.createElement('div'); sz.className = 'lsz'; sz.textContent = fmtSize(m.size);
+  const dt = document.createElement('div'); dt.className = 'ldt'; dt.textContent = m.added ? fmtDate(m.added) : '';
+  side.append(sz, dt);
+  row.append(ic, body, side, more);
+  row.onclick = () => { if (row.held) { row.held = false; return; } openPlayer(m); };
+  onLongPress(row, () => openAct(m));
+  return row;
+}
+// 名前の一覧の1行（フォルダ）
+function folderRow(name, list) {
+  const row = document.createElement('div');
+  row.className = 'lrow folder';
+  const ic = document.createElement('span'); ic.className = 'lic'; ic.innerHTML = ICON_FOLDER;
+  const body = document.createElement('div'); body.className = 'lbody';
+  const t = document.createElement('div'); t.className = 'lt'; t.textContent = name;
+  const info = document.createElement('div'); info.className = 'li'; info.textContent = 'フォルダ ・ ' + list.length + ' 本';
+  body.append(t, info);
+  const side = document.createElement('div'); side.className = 'lside';
+  const sz = document.createElement('div'); sz.className = 'lsz'; sz.textContent = list.length ? fmtSize(list.reduce((a, m) => a + m.size, 0)) : '';
+  const last = Math.max(0, ...list.map((m) => m.added || 0));
+  const dt = document.createElement('div'); dt.className = 'ldt'; dt.textContent = last ? fmtDate(last) : '';
+  side.append(sz, dt);
+  const arrow = document.createElement('span'); arrow.className = 'larrow'; arrow.textContent = '›';
+  row.append(ic, body, side, arrow);
+  row.onclick = () => { curFolder = name; renderLibrary(); window.scrollTo(0, 0); };
+  return row;
+}
+const query = () => $('search').value.trim();
+const fmtDate = (ms) => { const d = new Date(ms); return d.getFullYear() + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0'); };
+
 function videoCard(m, small) {
+  if (!small && viewMode === 'list') return videoRow(m);
   const pos = loadJson('mp_pos_' + m.id, null);
   const card = document.createElement('div');
   card.className = 'video' + (small ? ' small' : '');
@@ -438,6 +508,7 @@ async function deleteVideo(m) {
   for (const k of ['mp_pos_', 'mp_sub_', 'mp_aud_', 'mp_bm_', 'mp_suboff_']) removeKey(k + m.id);
 }
 function folderCard(name, list) {
+  if (viewMode === 'list') return folderRow(name, list);
   const card = document.createElement('div');
   card.className = 'video folder';
   const cv = document.createElement('div');

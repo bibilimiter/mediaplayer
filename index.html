@@ -54,6 +54,10 @@ Safari のままだと、しばらく使わない間に、取りこんだ動画�
       <option value="recent">最近見た順</option>
       <option value="size">大きい順</option>
     </select>
+    <div id="viewSeg" class="seg" role="group" aria-label="棚の見せ方">
+      <button class="btn" data-v="grid" title="動画の絵を並べて表示する">絵で並べる</button>
+      <button class="btn" data-v="list" title="ファイル名を一覧で表示する">名前の一覧</button>
+    </div>
     <span class="grow"></span>
     <button id="cleanBtn" class="btn del" hidden></button>
   </div>
@@ -76,7 +80,7 @@ Safari のままだと、しばらく使わない間に、取りこんだ動画�
   </div>
   <p id="libHint" class="hint" hidden></p>
   <div id="videos" class="videos"></div>
-  <p id="libTip" class="small" hidden>動画を長押しするか、右下の「…」を押すと、フォルダへ移す・消すができます。</p>
+  <p id="libTip" class="small" hidden>動画を長押しするか、「…」を押すと、フォルダへ移す・消すができます。</p>
   <p id="ver" class="small"></p>
   <div id="actDlg" class="dlgback" hidden>
     <div class="dlg">
