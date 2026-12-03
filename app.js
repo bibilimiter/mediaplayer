@@ -243,9 +243,9 @@ async function importFiles(files) {
         $('importProg').style.width = Math.round(p * 100) + '%';
       };
       try {
-        if (OTHER_VIDEO_RE.test(f.name)) throw new Error('この形式（' + f.name.replace(/^.*\./, '').toUpperCase() + '）は iPad では再生できません。パソコンで MP4 に変えてから取りこんでください');
+        if (OTHER_VIDEO_RE.test(f.name)) throw new Error('この形式（' + f.name.replace(/^.*\./, '').toUpperCase() + '）は再生できません。パソコンで MP4 に変えてから取りこんでください');
         const mkv = MKV_RE.test(f.name);
-        if (!mkv && !VIDEO_RE.test(f.name) && !/^video\//.test(f.type)) throw new Error('動画ファイルではないようです');
+        if (!mkv && !VIDEO_RE.test(f.name) && !/^video\//.test(f.type)) throw new Error('動画ファイルではないようです（取りこめるのは MP4・MOV・M4V・WEBM・MKV の動画と、字幕の SRT・VTT です）');
         // 同じ動画（名前と大きさが同じ）が、もう入っていれば取りこまない
         const dup = have.concat(added).find((m) => m.file === f.name && m.size === f.size);
         if (dup) throw new Error('もう入っています（' + (dup.folder ? 'フォルダ「' + dup.folder + '」の中の ' : '') + '「' + dup.name + '」）');
@@ -327,6 +327,9 @@ async function playDirect(files) {
   const subFiles = files.filter(isSubFile);
   if (!vids.length) { showMsg('動画のファイルを選んでください（字幕のファイルは、動画といっしょに選べます）。'); return; }
   const f = vids[0];
+  // Android では選ぶ種類を絞っていないので、動画でないファイルはここで断る
+  if (OTHER_VIDEO_RE.test(f.name)) { showMsg('この形式（' + f.name.replace(/^.*\./, '').toUpperCase() + '）は再生できません。パソコンで MP4 に変えてください。'); return; }
+  if (!MKV_RE.test(f.name) && !VIDEO_RE.test(f.name) && !/^video\//.test(f.type)) { showMsg('「' + f.name + '」は動画ファイルではないようです（再生できるのは MP4・MOV・M4V・WEBM・MKV です）。'); return; }
   // 同じ動画（名前と大きさが同じ）を取りこんであれば、そちらを開く（続きの位置も同じものを使う）
   const have = (await dbAll('videos')).find((m) => m.file === f.name && m.size === f.size);
   if (have) { openPlayer(have); return; }
@@ -1844,6 +1847,11 @@ if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('controlle
 if (appleTouch && !isStandalone()) $('homeBar').hidden = false;
 // 保存せずに再生は、パソコン向け（iPad では、外出先でも見られるように取りこんで使う）
 if (!appleTouch) { $('directBtn').hidden = false; $('directHint').hidden = false; }
+// Android：選ぶ種類を絞ると、決まった動画の選び画面（ギャラリー風）しか出ない。
+// 絞りをはずして、「ファイル」アプリや Google ドライブなど、取りこみに使うアプリを選べるようにする（v34）
+// 動画でないファイルを選んだときは、取りこむときに分かりやすく断る（importFiles）
+const isAndroid = /Android/i.test(navigator.userAgent);
+if (isAndroid) { $('fileInput').removeAttribute('accept'); $('directInput').removeAttribute('accept'); }
 $('homeClose').onclick = () => { $('homeBar').hidden = true; };
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   navigator.serviceWorker.register('sw.js').catch(() => { });
