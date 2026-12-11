@@ -404,7 +404,7 @@ function videoRow(m) {
   const more = document.createElement('button'); more.className = 'btn dots'; more.innerHTML = ICON_DOTS;
   more.setAttribute('aria-label', '移す・消す'); more.title = '移す・消す';
   more.onclick = (ev) => { ev.stopPropagation(); openAct(m); };
-  // 右がわ：大きさと、取りこんだ日
+  // 右がわ：大きさと、取りこんだ日時
   const side = document.createElement('div'); side.className = 'lside';
   const sz = document.createElement('div'); sz.className = 'lsz'; sz.textContent = fmtSize(m.size);
   const dt = document.createElement('div'); dt.className = 'ldt'; dt.textContent = m.added ? fmtDate(m.added) : '';
@@ -434,7 +434,8 @@ function folderRow(name, list) {
   return row;
 }
 const query = () => $('search').value.trim();
-const fmtDate = (ms) => { const d = new Date(ms); return d.getFullYear() + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0'); };
+// 日付と時刻（例：2026/12/11 19:54）。v35 から時刻（時:分）も出す
+const fmtDate = (ms) => { const d = new Date(ms); const p2 = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '/' + p2(d.getMonth() + 1) + '/' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
 
 function videoCard(m, small) {
   if (!small && viewMode === 'list') return videoRow(m);
