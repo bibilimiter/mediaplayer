@@ -291,4 +291,4 @@ html.ios .noios { display: none !important; }
 .lrow .dots { flex: none; min-width: 44px; min-height: 44px; }
 .lside { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
 .lsz { font-size: 14px; }
-.ldt { font-size: 12px; color: var(--sub); margin-top: 2px; }
+.ldt { font-size: 12px; color: var(--sub); margin-top: 2px; white-space: nowrap; }
