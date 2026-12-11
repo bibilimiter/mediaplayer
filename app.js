@@ -272,7 +272,7 @@ async function importFiles(files) {
           show('取りこんでいます 0%', 0);
           store = await saveBody(id, f, (p) => show('取りこんでいます ' + Math.floor(p * 100) + '%', p));
         }
-        const meta = { id, name: baseName(f.name), file: f.name, size: f.size, type: mkv ? 'video/mp4' : (f.type || 'video/mp4'), added: Date.now(), mtime: f.lastModified || 0,
+        const meta = { id, name: baseName(f.name), file: f.name, size: f.size, type: mkv ? 'video/mp4' : (f.type || 'video/mp4'), added: Date.now(), mtime: f.lastModified || 0, ctime: await innerDate(f),
           duration: info.duration, w: info.w, h: info.h, thumb: info.thumb, thumbOk: !!info.thumb, store, folder: curFolder || '', subs };
         try { await dbPut('videos', id, meta); }
         catch (e) { await deleteBody(meta); throw e; }
@@ -404,7 +404,7 @@ function videoRow(m) {
   const more = document.createElement('button'); more.className = 'btn dots'; more.innerHTML = ICON_DOTS;
   more.setAttribute('aria-label', '移す・消す'); more.title = '移す・消す';
   more.onclick = (ev) => { ev.stopPropagation(); openAct(m); };
-  // 右がわ：大きさと、元の動画ファイルの日時（v36。それより前に取りこんだ動画は日時が残っていないので「取りこみ」日時）
+  // 右がわ：大きさと、元の動画ファイルの日時（v36。iPad は動画の中の作られた日時、v37）。読めないときは「取りこみ」日時
   const side = document.createElement('div'); side.className = 'lside';
   const sz = document.createElement('div'); sz.className = 'lsz'; sz.textContent = fmtSize(m.size);
   const dt = document.createElement('div'); dt.className = 'ldt'; dt.textContent = fileDate(m);
@@ -425,7 +425,7 @@ function folderRow(name, list) {
   body.append(t, info);
   const side = document.createElement('div'); side.className = 'lside';
   const sz = document.createElement('div'); sz.className = 'lsz'; sz.textContent = list.length ? fmtSize(list.reduce((a, m) => a + m.size, 0)) : '';
-  const last = list.reduce((a, m) => ((m.mtime || m.added || 0) > (a ? (a.mtime || a.added || 0) : 0) ? m : a), null);
+  const last = list.reduce((a, m) => ((shownTime(m) || m.added || 0) > (a ? (shownTime(a) || a.added || 0) : 0) ? m : a), null);
   const dt = document.createElement('div'); dt.className = 'ldt'; dt.textContent = last ? fileDate(last) : '';
   side.append(sz, dt);
   const arrow = document.createElement('span'); arrow.className = 'larrow'; arrow.textContent = '›';
@@ -436,7 +436,63 @@ function folderRow(name, list) {
 const query = () => $('search').value.trim();
 // 日付と時刻（例：2026/12/11 19:54）。v35 から時刻（時:分）も出す
 // 一覧に出す日時：元の動画ファイルの日時。v36 より前に取りこんだ動画は残っていないので、取りこんだ日時に「取りこみ」と付けて出す
-const fileDate = (m) => (m.mtime ? fmtDate(m.mtime) : m.added ? '取りこみ ' + fmtDate(m.added) : '');
+// iPad・iPhone は、ファイルを写したときに日時が写した時刻になってしまうので、動画の中に書かれた「作られた日時」を出す（v37）
+const IS_APPLE_TOUCH = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const shownTime = (m) => (IS_APPLE_TOUCH ? m.ctime || 0 : m.mtime || 0);
+const fileDate = (m) => (shownTime(m) ? fmtDate(shownTime(m)) : m.added ? '取りこみ ' + fmtDate(m.added) : '');
+// 動画の中に書かれた「作られた日時」（MP4 の mvhd、MKV の DateUTC）を読む。読めないときは 0
+async function innerDate(blob) {
+  const ok = (t) => (t > Date.UTC(1995, 0, 1) && t < Date.now() + 86400000 ? t : 0);
+  const bytes = async (a, n) => new Uint8Array(await blob.slice(a, Math.min(blob.size, a + n)).arrayBuffer());
+  try {
+    const h = await bytes(0, 4);
+    if (h[0] === 0x1a && h[1] === 0x45 && h[2] === 0xdf && h[3] === 0xa3) {
+      // MKV：はじめの方にある Info の DateUTC（2001-01-01 からのナノ秒）を探す
+      const b = await bytes(0, 4 << 20);
+      for (let i = 0; i + 11 <= b.length; i++) {
+        if (b[i] === 0x44 && b[i + 1] === 0x61 && b[i + 2] === 0x88) {
+          const ns = new DataView(b.buffer, i + 3, 8).getBigInt64(0);
+          return ok(Date.UTC(2001, 0, 1) + Number(ns / 1000000n));
+        }
+      }
+      return 0;
+    }
+    // MP4：いちばん外の箱をたどって moov を見つけ、その中の mvhd の作られた日時（1904-01-01 からの秒）を読む
+    const box = async (a) => { const b = await bytes(a, 16); if (b.length < 8) return null; const v = new DataView(b.buffer);
+      let size = v.getUint32(0), hd = 8; const type = String.fromCharCode(b[4], b[5], b[6], b[7]);
+      if (size === 1 && b.length >= 16) { size = Number(v.getBigUint64(8)); hd = 16; } else if (size === 0) size = blob.size - a;
+      return size >= hd ? { type, size, hd } : null; };
+    for (let a = 0, n = 0; a < blob.size && n < 64; n++) {
+      const x = await box(a); if (!x) return 0;
+      if (x.type === 'moov') {
+        for (let c = a + x.hd, k = 0; c < a + x.size && k < 64; k++) {
+          const y = await box(c); if (!y) return 0;
+          if (y.type === 'mvhd') {
+            const b = await bytes(c + y.hd, 12); const v = new DataView(b.buffer);
+            const sec = b[0] === 1 ? Number(v.getBigUint64(4)) : v.getUint32(4);
+            return sec ? ok(Date.UTC(1904, 0, 1) + sec * 1000) : 0;
+          }
+          c += y.size;
+        }
+        return 0;
+      }
+      a += x.size;
+    }
+  } catch (e) { }
+  return 0;
+}
+// iPad：v37 より前に取りこんだ MP4 は、しまってある中身から「作られた日時」を読んで足す（1回だけ）
+let datesFilled = false;
+async function fillInnerDates() {
+  if (datesFilled || !IS_APPLE_TOUCH) return;
+  datesFilled = true;
+  let changed = false;
+  for (const m of metas) {
+    if (m.ctime !== undefined || MKV_RE.test(m.file || '')) continue;   // MKV は詰め替えた後なので元の日時は残っていない
+    try { m.ctime = await innerDate(await loadBody(m)); await dbPut('videos', m.id, m); if (m.ctime) changed = true; } catch (e) { }
+  }
+  if (changed) renderLibrary();
+}
 const fmtDate = (ms) => { const d = new Date(ms); const p2 = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '/' + p2(d.getMonth() + 1) + '/' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
 
 function videoCard(m, small) {
@@ -547,6 +603,7 @@ let searchTimer = 0;
 $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(renderLibrary, 200); });
 async function renderLibrary() {
   metas = (await dbAll('videos')).sort((a, b) => collator.compare(a.name, b.name));
+  setTimeout(fillInnerDates, 1500);
   // 動画が入っているのに一覧にないフォルダは、一覧にもどす
   for (const m of metas) if (m.folder && !folders.includes(m.folder)) { folders.push(m.folder); saveFolders(); }
   folders.sort((a, b) => collator.compare(a, b));
