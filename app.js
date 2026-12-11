@@ -272,7 +272,7 @@ async function importFiles(files) {
           show('取りこんでいます 0%', 0);
           store = await saveBody(id, f, (p) => show('取りこんでいます ' + Math.floor(p * 100) + '%', p));
         }
-        const meta = { id, name: baseName(f.name), file: f.name, size: f.size, type: mkv ? 'video/mp4' : (f.type || 'video/mp4'), added: Date.now(),
+        const meta = { id, name: baseName(f.name), file: f.name, size: f.size, type: mkv ? 'video/mp4' : (f.type || 'video/mp4'), added: Date.now(), mtime: f.lastModified || 0,
           duration: info.duration, w: info.w, h: info.h, thumb: info.thumb, thumbOk: !!info.thumb, store, folder: curFolder || '', subs };
         try { await dbPut('videos', id, meta); }
         catch (e) { await deleteBody(meta); throw e; }
@@ -404,10 +404,10 @@ function videoRow(m) {
   const more = document.createElement('button'); more.className = 'btn dots'; more.innerHTML = ICON_DOTS;
   more.setAttribute('aria-label', '移す・消す'); more.title = '移す・消す';
   more.onclick = (ev) => { ev.stopPropagation(); openAct(m); };
-  // 右がわ：大きさと、取りこんだ日時
+  // 右がわ：大きさと、元の動画ファイルの日時（v36。それより前に取りこんだ動画は日時が残っていないので「取りこみ」日時）
   const side = document.createElement('div'); side.className = 'lside';
   const sz = document.createElement('div'); sz.className = 'lsz'; sz.textContent = fmtSize(m.size);
-  const dt = document.createElement('div'); dt.className = 'ldt'; dt.textContent = m.added ? fmtDate(m.added) : '';
+  const dt = document.createElement('div'); dt.className = 'ldt'; dt.textContent = fileDate(m);
   side.append(sz, dt);
   row.append(ic, body, side, more);
   row.onclick = () => { if (row.held) { row.held = false; return; } openPlayer(m); };
@@ -425,8 +425,8 @@ function folderRow(name, list) {
   body.append(t, info);
   const side = document.createElement('div'); side.className = 'lside';
   const sz = document.createElement('div'); sz.className = 'lsz'; sz.textContent = list.length ? fmtSize(list.reduce((a, m) => a + m.size, 0)) : '';
-  const last = Math.max(0, ...list.map((m) => m.added || 0));
-  const dt = document.createElement('div'); dt.className = 'ldt'; dt.textContent = last ? fmtDate(last) : '';
+  const last = list.reduce((a, m) => ((m.mtime || m.added || 0) > (a ? (a.mtime || a.added || 0) : 0) ? m : a), null);
+  const dt = document.createElement('div'); dt.className = 'ldt'; dt.textContent = last ? fileDate(last) : '';
   side.append(sz, dt);
   const arrow = document.createElement('span'); arrow.className = 'larrow'; arrow.textContent = '›';
   row.append(ic, body, side, arrow);
@@ -435,6 +435,8 @@ function folderRow(name, list) {
 }
 const query = () => $('search').value.trim();
 // 日付と時刻（例：2026/12/11 19:54）。v35 から時刻（時:分）も出す
+// 一覧に出す日時：元の動画ファイルの日時。v36 より前に取りこんだ動画は残っていないので、取りこんだ日時に「取りこみ」と付けて出す
+const fileDate = (m) => (m.mtime ? fmtDate(m.mtime) : m.added ? '取りこみ ' + fmtDate(m.added) : '');
 const fmtDate = (ms) => { const d = new Date(ms); const p2 = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '/' + p2(d.getMonth() + 1) + '/' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
 
 function videoCard(m, small) {
