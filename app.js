@@ -567,7 +567,7 @@ $('actDlg').addEventListener('click', (ev) => { if (ev.target === $('actDlg')) $
 // 動画を1本消す（中身・情報・覚えていることをすべて）
 async function deleteVideo(m) {
   await deleteBody(m); await dbDel('videos', m.id);
-  for (const k of ['mp_pos_', 'mp_sub_', 'mp_aud_', 'mp_bm_', 'mp_suboff_']) removeKey(k + m.id);
+  for (const k of ['mp_pos_', 'mp_sub_', 'mp_aud_', 'mp_bm_', 'mp_suboff_', 'mp_speed_']) removeKey(k + m.id);
 }
 function folderCard(name, list) {
   if (viewMode === 'list') return folderRow(name, list);
@@ -727,8 +727,9 @@ $('moveDlg').addEventListener('click', (ev) => { if (ev.target === $('moveDlg'))
 // ---------------- 再生する ----------------
 const video = $('video');
 let cur = null, curUrl = '', hideTimer = 0, lastSave = 0, seeking = false, seekHover = false;
-let speed = loadJson('mp_speed', 1);
-if (!SPEEDS.includes(speed)) speed = 1;
+// 速さは動画ごとに覚える（mp_speed_<id>）。前に見た動画はその速さで、はじめての動画は 1.0 で始める（v38）
+let speed = 1;
+function loadSpeed(id) { const v = Number(loadJson('mp_speed_' + id, 1)); return SPEEDS.includes(v) ? v : 1; }
 
 function savePos(done) {
   if (!cur || !video.duration) return;
@@ -782,6 +783,7 @@ async function openPlayer(meta) {
   try { body = await loadBody(meta); }
   catch (e) { showMsg('「' + meta.name + '」を開けませんでした：' + errText(e)); return; }
   cur = meta;
+  speed = loadSpeed(meta.id);
   curUrl = URL.createObjectURL(body);
   pcAud = null;
   loadPcAudio(meta, body);
@@ -879,7 +881,7 @@ $('back').onclick = closePlayer;
 $('play').onclick = (ev) => { ev.stopPropagation(); togglePlay(); };
 $('back10').onclick = (ev) => { ev.stopPropagation(); skip(-10); showCtl(); };
 $('fwd10').onclick = (ev) => { ev.stopPropagation(); skip(10); showCtl(); };
-// 速さ：ボタンを押すと一覧が出て、0.5〜2.0 倍を 0.1 ずつ選べる。選んだ速さは次の動画にも使う
+// 速さ：ボタンを押すと一覧が出て、0.5〜2.0 倍を 0.1 ずつ選べる。選んだ速さはその動画だけに覚える
 function setSpeedLabel() { $('speedBtn').textContent = '速さ：' + speed.toFixed(1); }
 function buildSpeedList() {
   const box = $('speedList');
@@ -898,7 +900,7 @@ function buildSpeedList() {
 function closeSpeed() { $('speedPanel').hidden = true; }
 // 「速さ」を長押しすると、1回で 1.0 倍にもどす
 let speedHold = 0, speedHeld = false;
-function setSpeed(v) { speed = v; video.defaultPlaybackRate = v; video.playbackRate = v; saveJson('mp_speed', v); setSpeedLabel(); }
+function setSpeed(v) { speed = v; video.defaultPlaybackRate = v; video.playbackRate = v; if (cur) saveJson('mp_speed_' + cur.id, v); setSpeedLabel(); }
 $('speedBtn').addEventListener('pointerdown', () => {
   speedHeld = false;
   clearTimeout(speedHold);
