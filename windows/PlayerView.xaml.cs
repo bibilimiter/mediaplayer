@@ -566,11 +566,11 @@ public partial class PlayerView : UserControl
             case Key.N: case Key.MediaNextTrack: if (!e.IsRepeat) Step(1); break;
             case Key.P: case Key.MediaPreviousTrack: if (!e.IsRepeat) Step(-1); break;
             case Key.B: AddMark(); break;
-            case Key.S: Shot(); break;
+            case Key.C: Shot(); break;
             case Key.OemPeriod: _mp?.NextFrame(); break;
-            case Key.C: case Key.OemCloseBrackets: Speed(_rec.Speed + 0.1); break;
-            case Key.X: case Key.OemOpenBrackets: Speed(_rec.Speed - 0.1); break;
-            case Key.Z: Speed(1.0); break;
+            case Key.D: case Key.OemCloseBrackets: Speed(_rec.Speed + 0.1); break;
+            case Key.S: case Key.OemOpenBrackets: Speed(_rec.Speed - 0.1); break;
+            case Key.R: Speed(1.0); break;
             case Key.Escape:
                 if (Panel.Visibility == Visibility.Visible) ClosePanel();
                 else if (_win.Full) _win.SetFull(false);
@@ -638,7 +638,7 @@ public partial class PlayerView : UserControl
     {
         Begin("speed");
         Head("再生の速さ（この動画だけに覚えます）");
-        Head("キー：X で 0.1 遅く、C で 0.1 速く、Z で 1.0 にもどす");
+        Head("キー：S で 0.1 遅く、D で 0.1 速く、R で 1.0 にもどす");
         GridOf(4, Enumerable.Range(5, 16).Select(i => i / 10.0).Select(v => ($"{v:0.0}", (Action)(() => { Speed(v); SpeedPanel(); }), Math.Abs(v - _rec.Speed) < 0.01)).ToArray());
     }
 
@@ -863,7 +863,7 @@ public partial class PlayerView : UserControl
         {
             ("マウスを動かす", "ボタンが出る（しばらくすると消える）"), ("1回押す", "ボタンを出す／かくす"), ("ダブルクリック・F", "全画面／元にもどす"),
             ("スペース", "再生／一時停止"), ("← →", "10秒もどる／すすむ（Shift といっしょで1分）"), ("ホイール・↑ ↓", "音量"), ("M", "音を消す／出す"),
-            ("X ・ C", "0.1 ずつ遅く・速く（[ ・ ] でも）"), ("Z", "速さを 1.0 にもどす"), ("N　P", "次の動画／前の動画"), ("B", "しおりを付ける"), ("S", "いまの場面を画像でしまう"), ("Esc", "全画面をやめる／棚にもどる"),
+            ("S ・ D", "速さを 0.1 ずつ遅く・速く（[ ・ ] でも）"), ("R", "速さを 1.0 にもどす"), ("N　P", "次の動画／前の動画"), ("B", "しおりを付ける"), ("C", "いまの場面を画像でしまう"), ("Esc", "全画面をやめる／棚にもどる"),
         };
         foreach (var (a, b) in xs)
         {
