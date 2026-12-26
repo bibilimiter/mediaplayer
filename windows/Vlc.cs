@@ -87,6 +87,34 @@ public static class Vlc
         finally { Marshal.FreeCoTaskMem(name); Marshal.FreeCoTaskMem(val); }
     }
 
+    /// <summary>
+    /// DVD のメニューへ、マウスの動きと押したことを伝える。x, y は動画の絵の中の位置（ドット）。
+    /// これも libvlc に正式な入口が無いので、中の「映像を出す部品」に直接たのむ。
+    /// </summary>
+    public static void Mouse(MediaPlayer mp, int x, int y, bool click)
+    {
+        IntPtr name = Marshal.StringToCoTaskMemUTF8(click ? "mouse-clicked" : "mouse-moved");
+        try { Send(mp.NativeReference, 0); }
+        catch (Exception e) { Store.Log("mouse: " + e.Message); }
+        finally { Marshal.FreeCoTaskMem(name); }
+
+        void Send(IntPtr obj, int depth)
+        {
+            var list = vlc_list_children(obj);
+            if (list == IntPtr.Zero) return;
+            int n = Marshal.ReadInt32(list, 4);
+            var items = Marshal.ReadIntPtr(list, 8);
+            for (int i = 0; i < n; i++)
+            {
+                var o = Marshal.ReadIntPtr(items, i * 8);
+                if (o == IntPtr.Zero) continue;
+                if (Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(o)) == "video output") var_SetChecked(o, name, 0x00A0, (IntPtr)((long)y << 32 | (uint)x));
+                else if (depth < 2) Send(o, depth + 1);
+            }
+            vlc_list_release(list);
+        }
+    }
+
     /// <summary>ISO の中身が DVD かブルーレイかを、はじめの方だけ読んで見分ける。</summary>
     public static DiscKind Disc(string path)
     {

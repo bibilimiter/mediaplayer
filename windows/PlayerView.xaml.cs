@@ -234,6 +234,7 @@ public partial class PlayerView : UserControl
 
     void Tick()
     {
+        CheckMenu();
         var mp = _mp;
         if (mp == null) return;
         long len = mp.Length, t = mp.Time;
@@ -362,7 +363,37 @@ public partial class PlayerView : UserControl
         var p = e.GetPosition(Over);
         if ((p - _lastMouse).Length < 3) return; // 窓が動いただけでも呼ばれるため
         _lastMouse = p;
+        if (_disc == DiscKind.Dvd) MenuMouse(p, false);
+        // メニューの上では、ボタンが項目をかくさないよう、上のはしに寄せたときだけ出す
+        if (_menu && !_drag && !_volDrag && p.Y > 50 && !TopBar.IsMouseOver && !BottomBar.IsMouseOver) { Over.Cursor = null; return; }
         ShowCtl();
+    }
+
+    /// <summary>画面の上の位置を、動画の絵の中の位置に直して DVD のメニューに伝える。</summary>
+    void MenuMouse(Point p, bool click)
+    {
+        var mp = _mp;
+        uint w = 0, h = 0;
+        if (mp == null || !mp.Size(0, ref w, ref h) || w == 0 || h == 0) return;
+        double ratio = 0;
+        foreach (var t in mp.Media?.Tracks ?? Array.Empty<MediaTrack>())
+            if (t.TrackType == TrackType.Video && t.Data.Video.Width == w && t.Data.Video.SarNum > 0 && t.Data.Video.SarDen > 0)
+                ratio = w * (double)t.Data.Video.SarNum / t.Data.Video.SarDen / h;
+        if (ratio <= 0) ratio = w / (double)h;
+        double W = Over.ActualWidth, H = Over.ActualHeight, vw = Math.Min(W, H * ratio), vh = vw / ratio;
+        double x = (p.X - (W - vw) / 2) / vw, y = (p.Y - (H - vh) / 2) / vh;
+        if (x < 0 || y < 0 || x >= 1 || y >= 1) return;
+        Vlc.Mouse(mp, (int)(x * w), (int)(y * h), click);
+    }
+
+    bool _menu; // いま DVD のメニューの画面か（Tick で調べる）
+    void CheckMenu()
+    {
+        bool m = InMenu();
+        if (m == _menu) return;
+        _menu = m;
+        Mid.Visibility = m ? Visibility.Collapsed : Visibility.Visible;
+        if (m) { HideCtl(true); Flash("マウスか、矢印キーと Enter で選べます", 3); }
     }
 
     void ShowCtl()
@@ -382,7 +413,7 @@ public partial class PlayerView : UserControl
         Ctl.Visibility = Visibility.Collapsed;
         Prev.Visibility = Visibility.Collapsed;
         MiniBar.Visibility = Store.S.MiniBar ? Visibility.Visible : Visibility.Collapsed;
-        Over.Cursor = Cursors.None;
+        Over.Cursor = _menu ? null : Cursors.None;
     }
 
     public void Flash(string t, double sec = 1.4)
@@ -398,6 +429,9 @@ public partial class PlayerView : UserControl
     {
         if (Help.Visibility == Visibility.Visible) return;
         if (Panel.Visibility == Visibility.Visible) { if (!Panel.IsMouseOver) ClosePanel(); return; }
+        // メニューと見分けられないディスクもあるので、押したことは DVD ならいつでも伝える（項目が無ければ何も起きない）
+        if (_disc == DiscKind.Dvd && !TopBar.IsMouseOver && !BottomBar.IsMouseOver) MenuMouse(e.GetPosition(Over), true);
+        if (_menu) return;
         if (e.ClickCount == 2) { _click.Stop(); _win.SetFull(!_win.Full); return; }
         if (e.ClickCount == 1) { _click.Stop(); _click.Start(); }
     }
@@ -506,7 +540,7 @@ public partial class PlayerView : UserControl
 
     public void OnKey(KeyEventArgs e)
     {
-        var k = e.Key == Key.System ? e.SystemKey : e.Key;
+        var k = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key; // 日本語入力がオンでも効くように
         if (e.Key == Key.System && k != Key.Return) return;
         e.Handled = true;
         if (Help.Visibility == Visibility.Visible) { if (k is Key.Escape or Key.Return or Key.Space) Help.Visibility = Visibility.Collapsed; return; }
@@ -534,8 +568,9 @@ public partial class PlayerView : UserControl
             case Key.B: AddMark(); break;
             case Key.S: Shot(); break;
             case Key.OemPeriod: _mp?.NextFrame(); break;
-            case Key.OemCloseBrackets: Speed(_rec.Speed + 0.1); break;
-            case Key.OemOpenBrackets: Speed(_rec.Speed - 0.1); break;
+            case Key.C: case Key.OemCloseBrackets: Speed(_rec.Speed + 0.1); break;
+            case Key.X: case Key.OemOpenBrackets: Speed(_rec.Speed - 0.1); break;
+            case Key.Z: Speed(1.0); break;
             case Key.Escape:
                 if (Panel.Visibility == Visibility.Visible) ClosePanel();
                 else if (_win.Full) _win.SetFull(false);
@@ -603,6 +638,7 @@ public partial class PlayerView : UserControl
     {
         Begin("speed");
         Head("再生の速さ（この動画だけに覚えます）");
+        Head("キー：X で 0.1 遅く、C で 0.1 速く、Z で 1.0 にもどす");
         GridOf(4, Enumerable.Range(5, 16).Select(i => i / 10.0).Select(v => ($"{v:0.0}", (Action)(() => { Speed(v); SpeedPanel(); }), Math.Abs(v - _rec.Speed) < 0.01)).ToArray());
     }
 
@@ -725,7 +761,7 @@ public partial class PlayerView : UserControl
         var mp = _mp;
         if (mp == null) return;
         Begin("chap");
-        if (_disc == DiscKind.Dvd) { Row("DVD のメニューを出す", () => { _mp?.Navigate((uint)NavigationMode.Popup); var i = Array.FindIndex(Titles.Of(mp), x => x.Menu); if (i >= 0) mp.Title = i; ClosePanel(); Flash("矢印キーと Enter で選びます", 3); }); }
+        if (_disc == DiscKind.Dvd) { Row("DVD のメニューを出す", () => { _mp?.Navigate((uint)NavigationMode.Popup); var i = Array.FindIndex(Titles.Of(mp), x => x.Menu); if (i >= 0) mp.Title = i; ClosePanel(); Flash("マウスか、矢印キーと Enter で選べます", 3); }); }
         var ts = Titles.Of(mp);
         if (ts.Length > 1)
         {
@@ -827,7 +863,7 @@ public partial class PlayerView : UserControl
         {
             ("マウスを動かす", "ボタンが出る（しばらくすると消える）"), ("1回押す", "ボタンを出す／かくす"), ("ダブルクリック・F", "全画面／元にもどす"),
             ("スペース", "再生／一時停止"), ("← →", "10秒もどる／すすむ（Shift といっしょで1分）"), ("ホイール・↑ ↓", "音量"), ("M", "音を消す／出す"),
-            ("[　]", "速さを 0.1 ずつ変える"), ("N　P", "次の動画／前の動画"), ("B", "しおりを付ける"), ("S", "いまの場面を画像でしまう"), ("Esc", "全画面をやめる／棚にもどる"),
+            ("X ・ C", "0.1 ずつ遅く・速く（[ ・ ] でも）"), ("Z", "速さを 1.0 にもどす"), ("N　P", "次の動画／前の動画"), ("B", "しおりを付ける"), ("S", "いまの場面を画像でしまう"), ("Esc", "全画面をやめる／棚にもどる"),
         };
         foreach (var (a, b) in xs)
         {
