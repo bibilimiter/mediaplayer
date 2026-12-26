@@ -1,0 +1,842 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using LibVLCSharp.Shared;
+using MediaPlayer = LibVLCSharp.Shared.MediaPlayer;
+using LibVLCSharp.Shared.Structures;
+using Path = System.IO.Path;
+
+namespace MediaPlayerWin;
+
+public partial class PlayerView : UserControl
+{
+    readonly MainWindow _win;
+    readonly DispatcherTimer _tick = new() { Interval = TimeSpan.FromMilliseconds(200) };
+    readonly DispatcherTimer _hide = new() { Interval = TimeSpan.FromSeconds(2.8) };
+    readonly DispatcherTimer _flash = new();
+    readonly DispatcherTimer _click = new() { Interval = TimeSpan.FromMilliseconds(260) };
+
+    LibVLC? _vlc;
+    MediaPlayer? _mp;
+    Previewer? _preview;
+    VideoItem _item = null!;
+    VideoRec _rec = null!;
+    List<VideoItem> _list = new();
+    DiscKind _disc;
+    int _gen;                 // 開き直すたびに増える（前の動画からの知らせを無視するため）
+    bool _started;            // 絵か音が出はじめたか
+    bool _tracksSet, _resumed;
+    double _discResume;
+    DateTime _openedAt, _lastSave;
+    double _dur, _pos;
+    double _seekTo = -1; DateTime _seekAt;   // 動かした直後に、つまみが元の場所へ跳ねないようにする
+    bool _drag, _volDrag, _muted, _closed;
+    DateTime _sleepAt; bool _sleepEnd;
+    string _panel = "";
+    Window? _overWin;
+
+    public PlayerView(MainWindow w)
+    {
+        InitializeComponent();
+        _win = w;
+        _tick.Tick += (_, _) => Tick();
+        _hide.Tick += (_, _) => HideCtl();
+        _flash.Tick += (_, _) => { _flash.Stop(); Mark.Visibility = Visibility.Collapsed; };
+        _click.Tick += (_, _) => { _click.Stop(); if (Ctl.Visibility == Visibility.Visible) HideCtl(true); else ShowCtl(); };
+
+        Over.MouseMove += Over_Move;
+        Over.MouseLeftButtonDown += Over_Down;
+        Over.MouseWheel += (_, e) => { if (Panel.IsMouseOver) return; Volume(Store.S.Volume + (e.Delta > 0 ? 5 : -5)); e.Handled = true; };
+        Over.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1) _ = Leave(); };
+        Over.MouseRightButtonUp += (_, e) => { if (!Panel.IsMouseOver) More_Click(this, e); };
+        Over.Loaded += (_, _) =>
+        {
+            // 動画の上の画面は別の窓として重なっているので、キーはこちらでも受けとる
+            var o = Window.GetWindow(Over);
+            if (o == null || o == _win || o == _overWin) return;
+            _overWin = o;
+            o.PreviewKeyDown += _win.OnKey;
+        };
+        Over.DragOver += _win.OnDragOver;
+        Over.Drop += _win.OnDrop;
+        Over.SizeChanged += (_, _) => { DrawPos(); DrawMarks(); Fit(); };
+        Seek.SizeChanged += (_, _) => { DrawPos(); DrawMarks(); };
+        Seek.MouseLeftButtonDown += (_, e) => { _drag = true; Seek.CaptureMouse(); SeekMove(e); e.Handled = true; };
+        Seek.MouseMove += (_, e) => SeekMove(e);
+        Seek.MouseLeave += (_, _) => { if (!_drag) Prev.Visibility = Visibility.Collapsed; };
+        Seek.MouseLeftButtonUp += (_, e) =>
+        {
+            if (!_drag) return;
+            _drag = false; Seek.ReleaseMouseCapture(); e.Handled = true;
+            SeekTo(SeekSec(e));
+            if (!Seek.IsMouseOver) Prev.Visibility = Visibility.Collapsed;
+        };
+        Seek.LostMouseCapture += (_, _) => _drag = false;
+        VolBar.MouseLeftButtonDown += (_, e) => { _volDrag = true; VolBar.CaptureMouse(); VolMove(e); e.Handled = true; };
+        VolBar.MouseMove += (_, e) => { if (_volDrag) VolMove(e); };
+        VolBar.MouseLeftButtonUp += (_, e) => { _volDrag = false; VolBar.ReleaseMouseCapture(); e.Handled = true; };
+        VolBar.LostMouseCapture += (_, _) => _volDrag = false;
+        BuildHelp();
+    }
+
+    static Geometry Geo(string k) => (Geometry)Application.Current.FindResource(k);
+    static Brush Br(string k) => (Brush)Application.Current.FindResource(k);
+
+    // ---------------------------------------------------------------- 開く・閉じる
+
+    public async Task Open(VideoItem v, List<VideoItem> list, bool fromStart)
+    {
+        SavePos();
+        _item = v; _list = list;
+        _rec = Store.Rec(v);
+        ClosePanel();
+        double at = !fromStart && !_rec.Done && _rec.Pos > 5 ? _rec.Pos : 0;
+        await Start(at);
+        if (_closed) return;
+        TitleText.Text = v.Name;
+        _win.Title = v.Name + " - MediaPlayer";
+        int i = _list.FindIndex(x => x.Path == v.Path);
+        PrevBtn.IsEnabled = i > 0; NextBtn.IsEnabled = i >= 0 && i < _list.Count - 1;
+        PrevBtn.ToolTip = i > 0 ? "前の動画（P）：" + _list[i - 1].Name : null;
+        NextBtn.ToolTip = NextBtn.IsEnabled ? "次の動画（N）：" + _list[i + 1].Name : null;
+        _preview?.Dispose();
+        _preview = _disc == DiscKind.None ? new Previewer(v.Path, b => Dispatcher.BeginInvoke(() => PrevImg.Source = b)) : null;
+        PrevImg.Source = null;
+        PrevImg.Visibility = _preview != null ? Visibility.Visible : Visibility.Collapsed;
+        DrawMarks();
+        ShowCtl();
+        if (at > 0) Flash("続きから　" + Fmt.Time(at));
+        if (!Store.S.HelpShown) { Store.S.HelpShown = true; Store.Save(); Help.Visibility = Visibility.Visible; }
+    }
+
+    /// <summary>いまの動画を at 秒から始める。字幕の大きさなど、始めるときにしか決められない設定を変えたときも使う。</summary>
+    async Task Start(double at, bool paused = false)
+    {
+        int gen = ++_gen;
+        _tick.Stop();
+        await StopEngine();
+        if (_closed || gen != _gen) return;
+        Loading.Visibility = Visibility.Visible;
+        LoadingText.Text = "読みこみ中…";
+        _started = _tracksSet = _resumed = false;
+        _discResume = 0;
+        _pos = at; _dur = _rec.Dur; _seekTo = -1;
+        _openedAt = _lastSave = DateTime.UtcNow;
+        var path = _item.Path;
+        _disc = await Task.Run(() => Vlc.Disc(path));
+        if (_closed || gen != _gen) return;
+
+        Vlc.Playing();
+        _vlc = Vlc.ForPlayback();
+        var mp = _mp = new MediaPlayer(_vlc) { EnableHardwareDecoding = !Vlc.Software, EnableMouseInput = false, EnableKeyInput = false };
+        if (Store.S.Comp) Vlc.Compressor(mp, true);
+        View.MediaPlayer = mp;
+        mp.EndReached += (_, _) => Dispatcher.BeginInvoke(() => { if (gen == _gen) Ended(); });
+        mp.EncounteredError += (_, _) => Dispatcher.BeginInvoke(() => { if (gen == _gen) Failed(); });
+        mp.Playing += (_, _) => Dispatcher.BeginInvoke(() => { if (gen == _gen) ApplyAudio(); });
+
+        using var m = Vlc.Open(_vlc, path);
+        if (at > 0)
+        {
+            if (_disc == DiscKind.None) m.AddOption(":start-time=" + at.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture));
+            else _discResume = at;
+        }
+        if (paused && _disc == DiscKind.None) m.AddOption(":start-paused");
+        foreach (var s in _rec.ExtSubs.Where(File.Exists)) m.AddSlave(MediaSlaveType.Subtitle, 4, new Uri(s).AbsoluteUri);
+        if (!mp.Play(m)) { Failed(); return; }
+        if (_rec.Speed != 1) mp.SetRate((float)_rec.Speed);
+        SpeedLabel();
+        VolLabel();
+        KeepAwake(true);
+        _tick.Start();
+    }
+
+    async Task StopEngine()
+    {
+        var mp = _mp; var vlc = _vlc;
+        _mp = null; _vlc = null;
+        if (mp == null) return;
+        // UI の側で待つと固まることがあるので、裏で止める
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var t = Task.Run(() => mp.Stop());
+        if (await Task.WhenAny(t, Task.Delay(5000)) != t) { Store.Log("stop: timeout"); View.MediaPlayer = null; return; }
+        if (sw.ElapsedMilliseconds > 1500) Store.Log($"stop: {sw.ElapsedMilliseconds} ms");
+        Vlc.PlayedOk();
+        View.MediaPlayer = null;
+        _ = Task.Run(() => { try { mp.Dispose(); vlc?.Dispose(); } catch (Exception x) { Store.Log("dispose: " + x.Message); } });
+    }
+
+    /// <summary>棚へもどるとき、すぐに画面から消す（位置は CloseAsync の前に覚える）。</summary>
+    public void HideNow()
+    {
+        SavePos();
+        if (_mp != null) _mp.Mute = true;
+        Visibility = Visibility.Collapsed;
+        if (_overWin != null) _overWin.Visibility = Visibility.Collapsed;
+    }
+
+    public async Task CloseAsync()
+    {
+        if (_closed) return;
+        SavePos();
+        _closed = true;
+        _gen++;
+        foreach (var t in new[] { _tick, _hide, _flash, _click }) t.Stop();
+        _preview?.Dispose();
+        KeepAwake(false);
+        Cursor = Over.Cursor = null;
+        await StopEngine();
+        if (_overWin != null) _overWin.PreviewKeyDown -= _win.OnKey;
+        View.Dispose();
+        Store.Save();
+    }
+
+    Task Leave(string? message = null) => _win.BackToShelf(message);
+
+    void Failed()
+    {
+        _gen++;
+        _ = Leave("この動画は再生できませんでした：" + _item.FileName +
+            (_disc == DiscKind.BluRay ? "\nブルーレイの ISO は、コピーガードが付いたままだと再生できません。"
+             : _disc == DiscKind.Dvd ? "\nDVD の ISO として開けませんでした。" : "\nファイルがこわれているか、対応していない形式です。"));
+    }
+
+    void Ended()
+    {
+        if (!_started && (DateTime.UtcNow - _openedAt).TotalSeconds < 15 && _pos < 1) { Failed(); return; }
+        _rec.Done = true; _rec.Pos = 0; _rec.At = DateTime.Now;
+        Store.Save();
+        _pos = 0; _dur = 0; // このあとの SavePos で上書きしない
+        bool sleep = _sleepEnd;
+        _sleepEnd = false;
+        if (!sleep && Store.S.AutoNext && NextBtn.IsEnabled) { Step(1); return; }
+        _ = Leave(sleep ? "タイマーで止めました。" : null);
+    }
+
+    void SavePos()
+    {
+        if (_mp == null || !_started || _dur <= 0 || _pos <= 0) return;
+        if (_disc != DiscKind.None && (InMenu() || _dur < 60)) return;
+        if (_disc != DiscKind.None && !_resumed && _discResume > 0) return;
+        _rec.Pos = _pos; _rec.Dur = _dur; _rec.At = DateTime.Now;
+        _rec.Done = _pos >= _dur - 3;
+        if (_rec.Done) _rec.Pos = 0;
+        if (_disc != DiscKind.None) _rec.Title = _mp.Title;
+        Store.Save();
+    }
+
+    // ---------------------------------------------------------------- 0.2 秒ごとの見回り
+
+    void Tick()
+    {
+        var mp = _mp;
+        if (mp == null) return;
+        long len = mp.Length, t = mp.Time;
+        if (len > 0) _dur = len / 1000.0;
+        if (!_started && (t > 0 && mp.IsPlaying || mp.State == VLCState.Paused))
+        {
+            _started = true;
+            Loading.Visibility = Visibility.Collapsed;
+            ApplyAudio();
+            DrawMarks();
+        }
+        if (!_started && (DateTime.UtcNow - _openedAt).TotalSeconds > 8) LoadingText.Text = "読みこみに時間がかかっています…";
+        ChapBtn.Visibility = _started && (mp.ChapterCount > 1 || mp.TitleCount > 1) ? Visibility.Visible : Visibility.Collapsed;
+        if (_started && (DateTime.UtcNow - _openedAt).TotalSeconds > 5) Vlc.PlayedOk();
+        if (_started && !_resumed && _discResume > 0) ResumeDisc(mp);
+        if (!_tracksSet && _started) ApplyTracks();
+
+        if (t >= 0)
+        {
+            double p = t / 1000.0;
+            if (_seekTo >= 0 && Math.Abs(p - _seekTo) > 3 && (DateTime.UtcNow - _seekAt).TotalSeconds < 2) p = _seekTo;
+            else _seekTo = -1;
+            _pos = p;
+        }
+        if (!_drag) DrawPos();
+        bool playing = mp.State is VLCState.Playing or VLCState.Buffering or VLCState.Opening;
+        PlayIcon.Data = Geo(playing ? "IcPause" : "IcPlay");
+        PlayIcon.Margin = new Thickness(playing ? 0 : 7, 0, 0, 0);
+        KeepAwake(playing);
+        if (playing && (DateTime.UtcNow - _lastSave).TotalSeconds > 5) { _lastSave = DateTime.UtcNow; SavePos(); }
+
+        if (_sleepAt != default)
+        {
+            var left = _sleepAt - DateTime.Now;
+            if (left <= TimeSpan.Zero) { _sleepAt = default; mp.SetPause(true); SavePos(); ShowCtl(); Flash("タイマーで止めました"); }
+            else TimerBtn.Content = "あと " + Fmt.Left(left.TotalSeconds);
+        }
+        TimerBtn.Visibility = _sleepAt != default || _sleepEnd ? Visibility.Visible : Visibility.Collapsed;
+        if (_sleepEnd) TimerBtn.Content = "終わりで止める";
+    }
+
+    void ResumeDisc(MediaPlayer mp)
+    {
+        // DVD は、まずメニューが動きだしてから、前に見ていたタイトルの場所へ移る
+        double since = (DateTime.UtcNow - _openedAt).TotalSeconds;
+        if (_rec.Title >= 0 && mp.Title != _rec.Title) { if (since > 0.8) mp.Title = _rec.Title; if (since < 10) return; }
+        if (_dur < _discResume && since < 10) return;
+        _resumed = true;
+        if (_dur > _discResume) SeekTo(_discResume);
+    }
+
+    void ApplyTracks()
+    {
+        var mp = _mp!;
+        double since = (DateTime.UtcNow - _openedAt).TotalSeconds;
+        var au = mp.AudioTrackDescription; var su = mp.SpuDescription;
+        bool wait = _rec.Audio >= au.Length || _rec.Spu >= su.Length;
+        if (wait && since < 6) return; // 字幕などは少しおくれて見つかる
+        _tracksSet = true;
+        if (_rec.Audio is { } a && a < au.Length && au[a].Id != mp.AudioTrack) mp.SetAudioTrack(au[a].Id);
+        if (_rec.Spu is { } s && s < su.Length && su[s].Id != mp.Spu) mp.SetSpu(su[s].Id);
+        if (_rec.SpuDelay != 0) mp.SetSpuDelay((long)(_rec.SpuDelay * 1e6));
+        if (_rec.Channel != 0) mp.SetChannel((AudioOutputChannel)_rec.Channel);
+    }
+
+    void ApplyAudio()
+    {
+        if (_mp == null) return;
+        _mp.Volume = _muted ? 0 : Store.S.Volume;
+    }
+
+    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint f);
+    bool _awake;
+    void KeepAwake(bool on)
+    {
+        if (on == _awake) return;
+        _awake = on;
+        SetThreadExecutionState(on ? 0x80000003u : 0x80000000u); // 見ている間は、画面が消えたりスリープしたりしない
+    }
+
+    // ---------------------------------------------------------------- 描く
+
+    void DrawPos(double? show = null)
+    {
+        double p = show ?? _pos, r = _dur > 0 ? Math.Clamp(p / _dur, 0, 1) : 0, w = Seek.ActualWidth;
+        SeekFill.Width = w * r;
+        Canvas.SetLeft(Knob, w * r - 9);
+        MiniFill.Width = Over.ActualWidth * r;
+        TimeNow.Text = Fmt.Time(p);
+        TimeAll.Text = Fmt.Time(_dur);
+        if (_dur > 0)
+        {
+            double left = Math.Max(0, _dur - p) / _rec.Speed;
+            EndInfo.Text = $"あと {Fmt.Left(left)}・{DateTime.Now.AddSeconds(left):H:mm} に終わる";
+        }
+        else EndInfo.Text = "";
+    }
+
+    void DrawMarks()
+    {
+        Marks.Children.Clear();
+        if (_dur <= 0 || _rec == null) return;
+        foreach (var t in _rec.Marks)
+        {
+            var r = new Rectangle { Width = 3, Height = 12, Fill = new SolidColorBrush(Color.FromRgb(0xFB, 0xBF, 0x24)) };
+            Canvas.SetLeft(r, Seek.ActualWidth * t / _dur - 1.5); Canvas.SetTop(r, 11);
+            Marks.Children.Add(r);
+        }
+    }
+
+    /// <summary>窓が小さいときは、ボタンを減らして重ならないようにする。</summary>
+    void Fit()
+    {
+        double w = Over.ActualWidth, h = Over.ActualHeight;
+        double k = Math.Clamp(Math.Min(w / 760, h / 460), 0.5, 1);
+        Mid.LayoutTransform = k < 1 ? new ScaleTransform(k, k) : Transform.Identity;
+        LowRow.Visibility = h < 330 ? Visibility.Collapsed : Visibility.Visible;
+        TitleText.Visibility = w < 620 ? Visibility.Hidden : Visibility.Visible;
+        TopBar.LayoutTransform = w < 620 ? new ScaleTransform(0.85, 0.85) : Transform.Identity;
+        Mark.Margin = new Thickness(20, h < 400 ? 50 : 150, 20, 0);
+    }
+
+    Point _lastMouse;
+    void Over_Move(object s, MouseEventArgs e)
+    {
+        var p = e.GetPosition(Over);
+        if ((p - _lastMouse).Length < 3) return; // 窓が動いただけでも呼ばれるため
+        _lastMouse = p;
+        ShowCtl();
+    }
+
+    void ShowCtl()
+    {
+        Ctl.Visibility = Visibility.Visible;
+        MiniBar.Visibility = Visibility.Collapsed;
+        Over.Cursor = null;
+        _hide.Stop(); _hide.Start();
+    }
+
+    void HideCtl(bool force = false)
+    {
+        if (_drag || _volDrag || Panel.Visibility == Visibility.Visible || Help.Visibility == Visibility.Visible) return;
+        if (!force && (TopBar.IsMouseOver || BottomBar.IsMouseOver)) return;
+        if (!force && _mp is { IsPlaying: false }) return;
+        _hide.Stop();
+        Ctl.Visibility = Visibility.Collapsed;
+        Prev.Visibility = Visibility.Collapsed;
+        MiniBar.Visibility = Store.S.MiniBar ? Visibility.Visible : Visibility.Collapsed;
+        Over.Cursor = Cursors.None;
+    }
+
+    public void Flash(string t, double sec = 1.4)
+    {
+        MarkText.Text = t;
+        Mark.Visibility = Visibility.Visible;
+        _flash.Stop(); _flash.Interval = TimeSpan.FromSeconds(sec); _flash.Start();
+    }
+
+    // ---------------------------------------------------------------- マウス
+
+    void Over_Down(object s, MouseButtonEventArgs e)
+    {
+        if (Help.Visibility == Visibility.Visible) return;
+        if (Panel.Visibility == Visibility.Visible) { if (!Panel.IsMouseOver) ClosePanel(); return; }
+        if (e.ClickCount == 2) { _click.Stop(); _win.SetFull(!_win.Full); return; }
+        if (e.ClickCount == 1) { _click.Stop(); _click.Start(); }
+    }
+
+    double SeekSec(MouseEventArgs e) => _dur * Math.Clamp(e.GetPosition(Seek).X / Math.Max(1, Seek.ActualWidth), 0, 1);
+
+    void SeekMove(MouseEventArgs e)
+    {
+        if (_dur <= 0) return;
+        double t = SeekSec(e);
+        PrevTime.Text = Fmt.Time(t);
+        Prev.Visibility = Visibility.Visible;
+        Prev.UpdateLayout();
+        var p = Seek.TranslatePoint(new Point(Seek.ActualWidth * t / _dur, 0), Ctl);
+        Canvas.SetLeft(Prev, Math.Clamp(p.X - Prev.ActualWidth / 2, 6, Math.Max(6, Ctl.ActualWidth - Prev.ActualWidth - 6)));
+        Canvas.SetTop(Prev, p.Y - Prev.ActualHeight - 4);
+        _preview?.Seek(t);
+        if (_drag) DrawPos(t);
+    }
+
+    void VolMove(MouseEventArgs e)
+    {
+        double r = Math.Clamp(e.GetPosition(VolBar).X / VolBar.ActualWidth, 0, 1);
+        Volume((int)Math.Round(r * VolMax / 5.0) * 5);
+    }
+
+    // ---------------------------------------------------------------- 動かす
+
+    void SeekTo(double sec)
+    {
+        if (_mp == null || _dur <= 0) return;
+        sec = Math.Clamp(sec, 0, Math.Max(0, _dur - 0.5));
+        _seekTo = _pos = sec; _seekAt = DateTime.UtcNow;
+        _mp.Time = (long)(sec * 1000);
+        DrawPos();
+    }
+
+    int _skipSum; DateTime _skipAt;
+    void Skip(int sec)
+    {
+        if ((DateTime.UtcNow - _skipAt).TotalSeconds > 1 || Math.Sign(_skipSum) != Math.Sign(sec)) _skipSum = 0;
+        _skipSum += sec; _skipAt = DateTime.UtcNow;
+        SeekTo(_pos + sec);
+        Flash(sec > 0 ? $"{_skipSum}秒 すすむ" : $"{-_skipSum}秒 もどる", 0.9);
+    }
+
+    void Toggle()
+    {
+        if (_mp == null) return;
+        bool p = _mp.IsPlaying;
+        _mp.SetPause(p);
+        if (p) SavePos();
+        ShowCtl();
+    }
+
+    int VolMax => Store.S.Boost ? 200 : 100;
+    void Volume(int v)
+    {
+        int old = Store.S.Volume;
+        v = Math.Clamp(v, 0, VolMax);
+        if (old < 100 && v > 100) v = 100; // 100% で一度止まる
+        Store.S.Volume = v; _muted = false;
+        Store.Save();
+        ApplyAudio(); VolLabel();
+        Flash($"音量 {v}%", 0.9);
+    }
+    void VolLabel()
+    {
+        int v = _muted ? 0 : Store.S.Volume;
+        VolText.Text = _muted ? "消音" : v + "%";
+        VolFill.Width = VolBar.Width * Math.Min(1.0, v / (double)VolMax);
+        VolFill.Fill = v > 100 ? new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)) : Brushes.White;
+        VolIcon.Data = Geo(v == 0 ? "IcMute" : "IcVol");
+    }
+    void Mute() { _muted = !_muted; ApplyAudio(); VolLabel(); Flash(_muted ? "音を消しました" : "音を出しました", 0.9); }
+
+    void Speed(double v)
+    {
+        v = Math.Round(Math.Clamp(v, 0.5, 2.0), 1);
+        _rec.Speed = v; Store.Save();
+        _mp?.SetRate((float)v);
+        SpeedLabel();
+        Flash($"速さ {v:0.0}", 0.9);
+    }
+    void SpeedLabel() => SpeedBtn.Content = $"速さ：{_rec.Speed:0.0}";
+
+    void Step(int d)
+    {
+        int i = _list.FindIndex(x => x.Path == _item.Path) + d;
+        if (i >= 0 && i < _list.Count) _win.Play(_list[i], _list);
+        else Flash(d > 0 ? "この次の動画はありません" : "この前の動画はありません");
+    }
+
+    bool InMenu()
+    {
+        var mp = _mp;
+        if (mp == null || _disc == DiscKind.None) return false;
+        try
+        {
+            var t = Titles.Of(mp);
+            int i = mp.Title;
+            return i >= 0 && i < t.Length && t[i].Menu;
+        }
+        catch { return false; }
+    }
+
+    public void OnKey(KeyEventArgs e)
+    {
+        var k = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (e.Key == Key.System && k != Key.Return) return;
+        e.Handled = true;
+        if (Help.Visibility == Visibility.Visible) { if (k is Key.Escape or Key.Return or Key.Space) Help.Visibility = Visibility.Collapsed; return; }
+        if (InMenu())
+        {
+            NavigationMode? n = k switch
+            {
+                Key.Up => NavigationMode.Up, Key.Down => NavigationMode.Down, Key.Left => NavigationMode.Left, Key.Right => NavigationMode.Right,
+                Key.Return => NavigationMode.Activate, _ => null,
+            };
+            if (n != null) { _mp!.Navigate((uint)n); return; }
+        }
+        bool shift = Keyboard.Modifiers == ModifierKeys.Shift;
+        switch (k)
+        {
+            case Key.Space: case Key.K: case Key.MediaPlayPause: if (!e.IsRepeat) Toggle(); break;
+            case Key.Left: Skip(shift ? -60 : -10); break;
+            case Key.Right: Skip(shift ? 60 : 10); break;
+            case Key.Up: Volume(Store.S.Volume + 5); break;
+            case Key.Down: Volume(Store.S.Volume - 5); break;
+            case Key.M: Mute(); break;
+            case Key.F: case Key.F11: case Key.Return: if (!e.IsRepeat) _win.SetFull(!_win.Full); break;
+            case Key.N: case Key.MediaNextTrack: if (!e.IsRepeat) Step(1); break;
+            case Key.P: case Key.MediaPreviousTrack: if (!e.IsRepeat) Step(-1); break;
+            case Key.B: AddMark(); break;
+            case Key.S: Shot(); break;
+            case Key.OemPeriod: _mp?.NextFrame(); break;
+            case Key.OemCloseBrackets: Speed(_rec.Speed + 0.1); break;
+            case Key.OemOpenBrackets: Speed(_rec.Speed - 0.1); break;
+            case Key.Escape:
+                if (Panel.Visibility == Visibility.Visible) ClosePanel();
+                else if (_win.Full) _win.SetFull(false);
+                else if (_win.Mini) _win.SetMini(false);
+                else _ = Leave();
+                break;
+            default: e.Handled = false; break;
+        }
+    }
+
+    void Back_Click(object s, RoutedEventArgs e) => _ = Leave();
+    void Play_Click(object s, RoutedEventArgs e) => Toggle();
+    void Back10_Click(object s, RoutedEventArgs e) => Skip(-10);
+    void Fwd10_Click(object s, RoutedEventArgs e) => Skip(10);
+    void Full_Click(object s, RoutedEventArgs e) => _win.SetFull(!_win.Full);
+    void Prev_Click(object s, RoutedEventArgs e) => Step(-1);
+    void Next_Click(object s, RoutedEventArgs e) => Step(1);
+    void Mute_Click(object s, RoutedEventArgs e) => Mute();
+    void Speed_Reset(object s, MouseButtonEventArgs e) { e.Handled = true; Speed(1.0); if (_panel == "speed") SpeedPanel(); }
+    void HelpClose_Click(object s, RoutedEventArgs e) { Help.Visibility = Visibility.Collapsed; ShowCtl(); }
+
+    // ---------------------------------------------------------------- 右上の一覧
+
+    void ClosePanel() { Panel.Visibility = Visibility.Collapsed; _panel = ""; ShowCtl(); }
+    void TogglePanel(string name, Action build)
+    {
+        if (_panel == name) { ClosePanel(); return; }
+        build();
+    }
+    void Begin(string name)
+    {
+        _panel = name;
+        PanelBody.Children.Clear();
+        Panel.Visibility = Visibility.Visible;
+        ShowCtl();
+    }
+    void Head(string t) => PanelBody.Children.Add(new TextBlock { Text = t, Foreground = Br("Sub"), Margin = new Thickness(0, 4, 8, 8), TextWrapping = TextWrapping.Wrap });
+    Button Btn(string t, Action a, bool on = false)
+    {
+        var b = new Button
+        {
+            Style = (Style)FindResource(on ? "Primary" : "Btn"), Margin = new Thickness(0, 0, 8, 8), HorizontalContentAlignment = HorizontalAlignment.Left,
+            Content = new TextBlock { Text = t, TextWrapping = TextWrapping.Wrap },
+        };
+        b.Click += (_, e) => { e.Handled = true; a(); };
+        return b;
+    }
+    void Row(string t, Action a, bool on = false) => PanelBody.Children.Add(Btn(t, a, on));
+    void GridOf(int cols, params (string T, Action A, bool On)[] xs)
+    {
+        var g = new System.Windows.Controls.Primitives.UniformGrid { Columns = cols, Margin = new Thickness(0, 0, 0, 6) };
+        foreach (var (t, a, on) in xs)
+        {
+            var b = Btn(t, a, on);
+            b.HorizontalContentAlignment = HorizontalAlignment.Center;
+            b.Padding = new Thickness(4, 8, 4, 8);
+            ((TextBlock)b.Content).TextAlignment = TextAlignment.Center;
+            g.Children.Add(b);
+        }
+        PanelBody.Children.Add(g);
+    }
+
+    void Speed_Click(object s, RoutedEventArgs e) => TogglePanel("speed", SpeedPanel);
+    void SpeedPanel()
+    {
+        Begin("speed");
+        Head("再生の速さ（この動画だけに覚えます）");
+        GridOf(4, Enumerable.Range(5, 16).Select(i => i / 10.0).Select(v => ($"{v:0.0}", (Action)(() => { Speed(v); SpeedPanel(); }), Math.Abs(v - _rec.Speed) < 0.01)).ToArray());
+    }
+
+    static readonly (string, string)[] Langs =
+    {
+        ("Japanese", "日本語"), ("English", "英語"), ("Chinese", "中国語"), ("Korean", "韓国語"), ("French", "フランス語"), ("German", "ドイツ語"),
+        ("Spanish", "スペイン語"), ("Italian", "イタリア語"), ("Portuguese", "ポルトガル語"), ("Russian", "ロシア語"), ("Thai", "タイ語"),
+    };
+    static string TrackName(TrackDescription d, string word, int n)
+    {
+        var t = d.Name ?? "";
+        foreach (var (a, b) in Langs) t = t.Replace(a, b);
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"^(Track|トラック)\s*\d+", "").Trim(' ', '-', '[', ']');
+        return t == "" ? $"{word} {n}" : $"{n}. {t}";
+    }
+
+    void Sub_Click(object s, RoutedEventArgs e) => TogglePanel("sub", SubPanel);
+    void SubPanel()
+    {
+        var mp = _mp;
+        if (mp == null) return;
+        Begin("sub");
+        var su = mp.SpuDescription; int cur = mp.Spu;
+        Head("字幕");
+        if (su.Length == 0) Row("字幕なし", () => { }, true);
+        for (int i = 0; i < su.Length; i++)
+        {
+            int ix = i; var d = su[i];
+            Row(d.Id == -1 ? "字幕なし" : TrackName(d, "字幕", i), () => { _rec.Spu = ix; Store.Save(); _mp?.SetSpu(d.Id); Later(SubPanel); }, d.Id == cur);
+        }
+        Row("＋ 字幕ファイルを足す（.srt / .vtt / .ass など）", PickSub);
+        Head("字幕の大きさ（文字の字幕だけ）");
+        GridOf(3, new[] { ("小", 75), ("中", 100), ("大", 140) }.Select(x => (x.Item1, (Action)(() => Reopen(() => Store.S.SubScale = x.Item2)), Store.S.SubScale == x.Item2)).ToArray());
+        if (su.Length > 1)
+        {
+            Head($"字幕のずれ直し　{_rec.SpuDelay:+0.0;-0.0;0.0} 秒");
+            void D(double v) { _rec.SpuDelay = v == 0 ? 0 : Math.Round(_rec.SpuDelay + v, 1); Store.Save(); _mp?.SetSpuDelay((long)(_rec.SpuDelay * 1e6)); SubPanel(); }
+            GridOf(4, ("はやく\n1秒", () => D(-1), false), ("はやく\n0.1秒", () => D(-0.1), false), ("おそく\n0.1秒", () => D(0.1), false), ("おそく\n1秒", () => D(1), false));
+            if (_rec.SpuDelay != 0) Row("ずれを 0 にもどす", () => D(0));
+        }
+
+        var au = mp.AudioTrackDescription; int ac = mp.AudioTrack;
+        if (au.Length > 2)
+        {
+            Head("音声");
+            for (int i = 0; i < au.Length; i++)
+            {
+                int ix = i; var d = au[i];
+                if (d.Id == -1) continue;
+                Row(TrackName(d, "音声", i), () => { _rec.Audio = ix; Store.Save(); _mp?.SetAudioTrack(d.Id); Later(SubPanel); }, d.Id == ac);
+            }
+        }
+        Head("二か国語放送（左右に別の言葉が入っているとき）");
+        GridOf(3, new[] { ("ふつう", 0), ("主音声", 3), ("副音声", 4) }.Select(x => (x.Item1, (Action)(() =>
+        {
+            _rec.Channel = x.Item2; Store.Save(); _mp?.SetChannel((AudioOutputChannel)(x.Item2 == 0 ? 1 : x.Item2)); SubPanel();
+        }), _rec.Channel == x.Item2)).ToArray());
+        Head("音の聞こえ方");
+        Row("小さな音を聞きやすく：" + (Store.S.Comp ? "オン" : "オフ"), () => { Store.S.Comp = !Store.S.Comp; Store.Save(); if (_mp != null) Vlc.Compressor(_mp, Store.S.Comp); SubPanel(); }, Store.S.Comp);
+        Row("音量ブースト（200% まで上げられる）：" + (Store.S.Boost ? "オン" : "オフ"), () =>
+        {
+            Store.S.Boost = !Store.S.Boost;
+            if (!Store.S.Boost && Store.S.Volume > 100) Store.S.Volume = 100;
+            Store.Save(); ApplyAudio(); VolLabel(); SubPanel();
+        }, Store.S.Boost);
+    }
+
+    void Later(Action a)
+    {
+        var p = _panel;
+        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        t.Tick += (_, _) => { t.Stop(); if (_panel == p && !_closed) a(); };
+        t.Start();
+    }
+
+    async void Reopen(Action change)
+    {
+        change();
+        Store.Save();
+        if (_disc != DiscKind.None) { SubPanel(); Flash("次に開いたときから変わります"); return; }
+        SavePos();
+        bool paused = _mp?.State == VLCState.Paused;
+        await Start(_pos, paused);
+        if (!_closed) SubPanel();
+    }
+
+    void PickSub()
+    {
+        var d = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "字幕のファイルを選んでください", InitialDirectory = Path.GetDirectoryName(_item.Path), Multiselect = true,
+            Filter = "字幕|" + string.Join(";", Library.SubExt.Select(x => "*" + x)) + "|すべてのファイル|*.*",
+        };
+        if (d.ShowDialog(_win) == true) AddSubs(d.FileNames);
+    }
+
+    public void AddSubs(IEnumerable<string> files)
+    {
+        foreach (var f in files)
+        {
+            if (!_rec.ExtSubs.Contains(f)) _rec.ExtSubs.Add(f);
+            _mp?.AddSlave(MediaSlaveType.Subtitle, new Uri(f).AbsoluteUri, true);
+        }
+        Flash("字幕を付けました");
+        var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        t.Tick += (_, _) =>
+        {
+            t.Stop();
+            if (_mp == null || _closed) return;
+            int i = Array.FindIndex(_mp.SpuDescription, x => x.Id == _mp.Spu);
+            if (i > 0) { _rec.Spu = i; Store.Save(); }
+            if (_panel == "sub") SubPanel();
+        };
+        t.Start();
+    }
+
+    void Chap_Click(object s, RoutedEventArgs e) => TogglePanel("chap", ChapPanel);
+    void ChapPanel()
+    {
+        var mp = _mp;
+        if (mp == null) return;
+        Begin("chap");
+        if (_disc == DiscKind.Dvd) { Row("DVD のメニューを出す", () => { _mp?.Navigate((uint)NavigationMode.Popup); var i = Array.FindIndex(Titles.Of(mp), x => x.Menu); if (i >= 0) mp.Title = i; ClosePanel(); Flash("矢印キーと Enter で選びます", 3); }); }
+        var ts = Titles.Of(mp);
+        if (ts.Length > 1)
+        {
+            Head("タイトル");
+            for (int i = 0; i < ts.Length; i++)
+            {
+                int ix = i;
+                if (ts[i].Menu || ts[i].Sec is > 0 and < 10) continue;
+                Row($"タイトル {i}　{Fmt.Time(ts[i].Sec)}", () => { mp.Title = ix; ClosePanel(); }, mp.Title == i);
+            }
+        }
+        var cs = mp.FullChapterDescriptions(-1);
+        if (cs.Length > 1)
+        {
+            Head("チャプター");
+            for (int i = 0; i < cs.Length; i++)
+            {
+                int ix = i;
+                var n = cs[i].Name;
+                Row($"{Fmt.Time(cs[i].TimeOffset / 1000.0)}　{(string.IsNullOrWhiteSpace(n) ? "チャプター " + (i + 1) : n)}", () => { mp.Chapter = ix; ClosePanel(); }, mp.Chapter == i);
+            }
+        }
+    }
+
+    void More_Click(object s, RoutedEventArgs e) => TogglePanel("more", MorePanel);
+    void MorePanel()
+    {
+        Begin("more");
+        Head("その他");
+        Row("しおり", MarkPanel);
+        Row("スリープタイマー", TimerPanel);
+        Row("全画面：" + (_win.Full ? "オン" : "オフ"), () => { ClosePanel(); _win.SetFull(!_win.Full); });
+        Row("小さい窓で見る（いつも手前に出す）：" + (_win.Mini ? "オン" : "オフ"), () => { ClosePanel(); _win.SetMini(!_win.Mini); });
+        Row("終わったら次の動画を続けて再生：" + (Store.S.AutoNext ? "オン" : "オフ"), () => { Store.S.AutoNext = !Store.S.AutoNext; Store.Save(); MorePanel(); });
+        Row("下の進み具合バー：" + (Store.S.MiniBar ? "オン" : "オフ"), () => { Store.S.MiniBar = !Store.S.MiniBar; Store.Save(); MorePanel(); });
+        Row("いまの場面を画像でしまう", () => { ClosePanel(); Shot(); });
+        Row("グラフィックボードで軽く再生：" + (Vlc.Software ? "オフ" : "オン"), () =>
+        {
+            Store.S.Software = !Store.S.Software; Store.Save();
+            bool paused = _mp?.State == VLCState.Paused;
+            ClosePanel(); SavePos();
+            _ = Start(_pos, paused);
+        });
+        Row("操作の説明", () => { ClosePanel(); Help.Visibility = Visibility.Visible; });
+    }
+
+    void AddMark()
+    {
+        if (_dur <= 0 || _disc != DiscKind.None) { Flash("ここでは、しおりを付けられません"); return; }
+        double t = Math.Floor(_pos);
+        if (!_rec.Marks.Contains(t)) { _rec.Marks.Add(t); _rec.Marks.Sort(); Store.Save(); }
+        DrawMarks();
+        Flash("しおりを付けました　" + Fmt.Time(t));
+    }
+
+    void MarkPanel()
+    {
+        Begin("mark");
+        Head("しおり");
+        Row("＋ いまの場面に しおりを付ける（B）", () => { AddMark(); MarkPanel(); }, true);
+        if (_rec.Marks.Count == 0) Head("まだありません。");
+        foreach (var t in _rec.Marks.ToList())
+        {
+            var p = new DockPanel();
+            var x = Btn("外す", () => { _rec.Marks.Remove(t); Store.Save(); DrawMarks(); MarkPanel(); });
+            DockPanel.SetDock(x, Dock.Right);
+            p.Children.Add(x);
+            p.Children.Add(Btn(Fmt.Time(t), () => { SeekTo(t); ClosePanel(); }));
+            PanelBody.Children.Add(p);
+        }
+    }
+
+    void Timer_Click(object s, RoutedEventArgs e) => TogglePanel("timer", TimerPanel);
+    void TimerPanel()
+    {
+        Begin("timer");
+        Head("スリープタイマー（時間がきたら止める）");
+        GridOf(3, new[] { 15, 30, 45, 60, 75, 90 }.Select(m => ($"{m}分", (Action)(() => { _sleepAt = DateTime.Now.AddMinutes(m); _sleepEnd = false; ClosePanel(); Flash($"{m}分後に止めます"); }), false)).ToArray());
+        Row("この動画の終わりで止める", () => { _sleepEnd = true; _sleepAt = default; ClosePanel(); Flash("この動画の終わりで止めます"); }, _sleepEnd);
+        if (_sleepEnd || _sleepAt != default) Row("タイマーをやめる", () => { _sleepEnd = false; _sleepAt = default; ClosePanel(); Flash("タイマーをやめました"); });
+    }
+
+    void Shot()
+    {
+        if (_mp == null || !_started) return;
+        try
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "MediaPlayer");
+            Directory.CreateDirectory(dir);
+            var f = Path.Combine(dir, $"{_item.Name}_{Fmt.Time(_pos).Replace(':', '-')}_{DateTime.Now:HHmmss}.png");
+            Flash(_mp.TakeSnapshot(0, f, 0, 0) ? "画像をしまいました\nピクチャ → MediaPlayer" : "画像をしまえませんでした", 2.5);
+        }
+        catch (Exception x) { Store.Log("shot: " + x.Message); Flash("画像をしまえませんでした", 2.5); }
+    }
+
+    void BuildHelp()
+    {
+        var xs = new[]
+        {
+            ("マウスを動かす", "ボタンが出る（しばらくすると消える）"), ("1回押す", "ボタンを出す／かくす"), ("ダブルクリック・F", "全画面／元にもどす"),
+            ("スペース", "再生／一時停止"), ("← →", "10秒もどる／すすむ（Shift といっしょで1分）"), ("ホイール・↑ ↓", "音量"), ("M", "音を消す／出す"),
+            ("[　]", "速さを 0.1 ずつ変える"), ("N　P", "次の動画／前の動画"), ("B", "しおりを付ける"), ("S", "いまの場面を画像でしまう"), ("Esc", "全画面をやめる／棚にもどる"),
+        };
+        foreach (var (a, b) in xs)
+        {
+            int r = HelpGrid.RowDefinitions.Count;
+            HelpGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var l = new TextBlock { Text = a, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 18, 4) };
+            var t = new TextBlock { Text = b, Margin = new Thickness(0, 4, 0, 4), TextWrapping = TextWrapping.Wrap };
+            Grid.SetRow(l, r); Grid.SetRow(t, r); Grid.SetColumn(t, 1);
+            HelpGrid.Children.Add(l); HelpGrid.Children.Add(t);
+        }
+    }
+}
