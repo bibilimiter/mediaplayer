@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:l="clr-namespace:MediaPlayerWin"
-        Title="MediaPlayer" Icon="app.ico" Background="{StaticResource Bg}" Foreground="{StaticResource Text}"
+        Title="MediaPlayer" Icon="app.ico" Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}"
         FontFamily="Yu Gothic UI, Meiryo, Segoe UI" FontSize="14" MinWidth="420" MinHeight="260"
         UseLayoutRounding="True" AllowDrop="True">
   <Window.Resources>
@@ -13,31 +13,31 @@
         <Button.Template>
           <ControlTemplate TargetType="Button">
             <StackPanel Background="#01000000">
-              <Border x:Name="cv" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="10" Background="Black"
+              <Border x:Name="cv" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="10" Background="Black"
                       Height="{Binding DataContext.CardH, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
                 <Grid>
-                  <Border CornerRadius="9" Background="#253043" Visibility="{Binding FolderVis}"/>
-                  <Path Style="{StaticResource Ic}" Data="{StaticResource IcFilm}" Width="44" Height="44" Opacity="0.35" Visibility="{Binding FilmVis}"/>
+                  <Border CornerRadius="9" Background="{DynamicResource Panel}" Visibility="{Binding FolderVis}"/>
+                  <l:LineIcon Kind="film" Size="44" Opacity="0.35" Visibility="{Binding FilmVis}"/>
                   <Image Source="{Binding Thumb}" Stretch="Uniform" Opacity="{Binding ThumbOpacity}" RenderOptions.BitmapScalingMode="HighQuality"/>
-                  <Path Style="{StaticResource Ic}" Data="{StaticResource IcFolder}" Width="54" Height="54" Opacity="0.85" Visibility="{Binding FolderVis}"/>
+                  <l:LineIcon Kind="folder" Size="50" Foreground="{DynamicResource FolderIc}" Visibility="{Binding FolderVis}"/>
                   <Border Background="#B4000000" CornerRadius="4" Padding="6,1" Margin="0,0,7,9" HorizontalAlignment="Right" VerticalAlignment="Bottom" Visibility="{Binding LenVis}">
                     <TextBlock Text="{Binding LenText}" Foreground="White" FontSize="12"/></Border>
                   <Border Background="#B4000000" CornerRadius="4" Padding="6,1" Margin="7" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="{Binding TagVis}">
                     <TextBlock Text="{Binding Tag}" Foreground="White" FontSize="12"/></Border>
                   <Grid Height="5" VerticalAlignment="Bottom" Visibility="{Binding BarVis}" Background="#80000000">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="{Binding BarOn}"/><ColumnDefinition Width="{Binding BarOff}"/></Grid.ColumnDefinitions>
-                    <Border Background="{StaticResource Accent}"/>
+                    <Border Background="{DynamicResource Accent}"/>
                   </Grid>
                 </Grid>
               </Border>
-              <TextBlock Text="{Binding Label}" FontSize="15" Foreground="{StaticResource Text}" Margin="2,7,2,0" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="42"/>
+              <TextBlock Text="{Binding Label}" FontSize="15" Foreground="{DynamicResource Text}" Margin="2,7,2,0" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="42"/>
               <DockPanel>
-                <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" MinHeight="28" Foreground="{StaticResource Sub}" Content="…" FontSize="16" Click="Dots_Click"/>
-                <TextBlock Text="{Binding Info}" FontSize="12.5" Foreground="{StaticResource Sub}" Margin="2,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" MinHeight="28" Foreground="{DynamicResource Sub}" Content="…" FontSize="16" Click="Dots_Click"/>
+                <TextBlock Text="{Binding Info}" FontSize="12.5" Foreground="{DynamicResource Sub}" Margin="2,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
               </DockPanel>
             </StackPanel>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="cv" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="cv" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Button.Template>
@@ -45,10 +45,10 @@
     </DataTemplate>
 
     <DataTemplate DataType="{x:Type l:HeadRow}">
-      <TextBlock Text="{Binding Text}" FontWeight="SemiBold" Foreground="{StaticResource Sub}" Margin="6,12,0,6" TextWrapping="Wrap"/>
+      <TextBlock Text="{Binding Text}" FontWeight="SemiBold" Foreground="{DynamicResource Sub}" Margin="6,12,0,6" TextWrapping="Wrap"/>
     </DataTemplate>
     <DataTemplate DataType="{x:Type l:HintRow}">
-      <TextBlock Text="{Binding Text}" Foreground="{StaticResource Sub}" LineHeight="24" TextWrapping="Wrap" Margin="0,6,18,10"/>
+      <TextBlock Text="{Binding Text}" Foreground="{DynamicResource Sub}" LineHeight="24" TextWrapping="Wrap" Margin="0,6,18,10"/>
     </DataTemplate>
     <DataTemplate DataType="{x:Type l:GridRow}">
       <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource CardT}" Focusable="False">
@@ -59,47 +59,52 @@
       <Button Click="Card_Click" MouseRightButtonUp="Card_Right" DataContext="{Binding Item}" Style="{StaticResource Btn}" Margin="0,0,14,0" ToolTip="{Binding Tip}" ToolTipService.InitialShowDelay="900">
         <Button.Template>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="b" Background="#01000000" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="6,8">
+            <Border x:Name="b" Background="{DynamicResource RowBg}" BorderBrush="{DynamicResource RowLine}" BorderThickness="{DynamicResource TRow}" CornerRadius="{DynamicResource RRow}" Margin="{DynamicResource MRow}" Padding="10,4" MinHeight="42">
               <DockPanel>
-                <Grid DockPanel.Dock="Left" Width="36">
-                  <Path Style="{StaticResource Ic}" Data="{StaticResource IcFilm}" Width="22" Height="22" Opacity="0.6" Visibility="{Binding FilmVis}"/>
-                  <Path Style="{StaticResource Ic}" Data="{StaticResource IcFolder}" Width="22" Height="22" Fill="#93C5FD" Visibility="{Binding FolderVis}"/>
+                <Grid DockPanel.Dock="Left" Width="32" Height="32">
+                  <Border CornerRadius="10" Background="{DynamicResource FilmBox}" Visibility="{Binding FilmVis}"><l:LineIcon Kind="film" Foreground="{DynamicResource FilmIc}"/></Border>
+                  <Border CornerRadius="10" Background="{DynamicResource FolderBox}" Visibility="{Binding FolderVis}"><l:LineIcon Kind="folder" Foreground="{DynamicResource FolderIc}"/></Border>
                 </Grid>
-                <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" MinWidth="40" Content="…" FontSize="16" Click="Dots_Click"/>
-                <StackPanel DockPanel.Dock="Right" Margin="16,0,6,0" VerticalAlignment="Center">
-                  <TextBlock Text="{Binding Side1}" Foreground="{StaticResource Text}" HorizontalAlignment="Right"/>
-                  <TextBlock Text="{Binding Side2}" Foreground="{StaticResource Sub}" FontSize="12" HorizontalAlignment="Right"/>
-                </StackPanel>
-                <StackPanel VerticalAlignment="Center" Margin="8,0">
-                  <TextBlock Text="{Binding Label}" Foreground="{StaticResource Text}" FontSize="15" TextWrapping="Wrap"/>
-                  <TextBlock Text="{Binding ListInfo}" Foreground="{StaticResource Sub}" FontSize="12.5"/>
-                  <Grid Height="3" MaxWidth="320" HorizontalAlignment="Left" Width="320" Margin="0,5,0,0" Visibility="{Binding BarVis}" Background="{StaticResource Line}">
+                <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" MinWidth="40" MinHeight="30" Content="…" FontSize="16" Click="Dots_Click"/>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Side2}" Foreground="{DynamicResource Sub}" FontSize="13" Width="122" VerticalAlignment="Center"/>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Side1}" Foreground="{DynamicResource Sub}" FontSize="13" Width="76" Margin="10,0,18,0" TextAlignment="Right" VerticalAlignment="Center"/>
+                <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
+                  <TextBlock Text="{Binding Label}" Foreground="{DynamicResource Text}" FontSize="15" TextWrapping="Wrap"/>
+                  <TextBlock Text="{Binding ListInfo}" Foreground="{DynamicResource Sub}" FontSize="12" Visibility="{Binding ListInfoVis}"/>
+                  <Grid Height="3" HorizontalAlignment="Left" Width="220" Margin="0,4,0,0" Visibility="{Binding BarVis}" Background="{DynamicResource TogOff}">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="{Binding BarOn}"/><ColumnDefinition Width="{Binding BarOff}"/></Grid.ColumnDefinitions>
-                    <Border Background="{StaticResource Accent}"/>
+                    <Border Background="{DynamicResource Bar}"/>
                   </Grid>
                 </StackPanel>
               </DockPanel>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#14FFFFFF"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource RowHi}"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Button.Template>
       </Button>
     </DataTemplate>
+    <DataTemplate DataType="{x:Type l:ColsRow}">
+      <DockPanel Margin="10,0,24,4" TextElement.Foreground="{DynamicResource Sub}">
+        <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" MinHeight="26" Width="122" Margin="0,0,40,0" Padding="0" HorizontalContentAlignment="Left" Foreground="{DynamicResource Sub}" FontSize="12" Content="日時" Tag="new" Click="Col_Click" ToolTip="新しい順に並べます"/>
+        <Button DockPanel.Dock="Right" Style="{StaticResource Flat}" MinHeight="26" Width="76" Margin="10,0,18,0" Padding="0" HorizontalContentAlignment="Right" Foreground="{DynamicResource Sub}" FontSize="12" Content="大きさ" Tag="size" Click="Col_Click" ToolTip="大きい順に並べます"/>
+        <Button Style="{StaticResource Flat}" MinHeight="26" Padding="0" HorizontalAlignment="Left" Foreground="{DynamicResource Sub}" FontSize="12" Content="名前" Tag="name" Click="Col_Click" ToolTip="名前の順に並べます"/>
+      </DockPanel>
+    </DataTemplate>
     <DataTemplate DataType="{x:Type l:Place}">
       <Button Click="Place_Click" MouseRightButtonUp="Place_Right" ToolTip="{Binding Tip}" ToolTipService.InitialShowDelay="900" Style="{StaticResource Btn}">
         <Button.Template>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="b" Background="#01000000" CornerRadius="6" Padding="8,7">
+            <Border x:Name="b" Background="#01000000" CornerRadius="{DynamicResource RSel}" Padding="10,7" TextElement.Foreground="{DynamicResource Text}">
               <DockPanel>
-                <Path Style="{StaticResource Ic}" Data="{StaticResource IcFolder}" Width="18" Height="18" Fill="#93C5FD" Margin="0,0,9,0"/>
-                <TextBlock Text="{Binding Name}" Foreground="{StaticResource Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                <l:LineIcon Kind="{Binding Icon}" Size="18" Margin="0,0,10,0"/>
+                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
               </DockPanel>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="#14FFFFFF"/></Trigger>
-              <DataTrigger Binding="{Binding On}" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Line}"/></DataTrigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource RowHi}"/></Trigger>
+              <DataTrigger Binding="{Binding On}" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource SelBg}"/><Setter TargetName="b" Property="TextElement.Foreground" Value="{DynamicResource SelFg}"/><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="b" Property="BorderThickness" Value="{DynamicResource TSel}"/></DataTrigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Button.Template>
@@ -108,46 +113,59 @@
   </Window.Resources>
 
   <Grid x:Name="Root">
-    <DockPanel x:Name="Browser" Focusable="True" FocusVisualStyle="{x:Null}" Background="{StaticResource Bg}" MouseLeftButtonDown="Blank_Down">
-      <Border DockPanel.Dock="Top" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="14,10">
+    <DockPanel x:Name="Browser" Focusable="True" FocusVisualStyle="{x:Null}" Background="{DynamicResource Bg}" MouseLeftButtonDown="Blank_Down" PreviewMouseWheel="Browser_Wheel">
+      <Border DockPanel.Dock="Top" Background="{DynamicResource HeadBar}" BorderBrush="{DynamicResource SideLine}" BorderThickness="0,0,0,1" Padding="18,12">
         <DockPanel>
-          <Button x:Name="BackBtn" Style="{StaticResource Btn}" Content="‹ 戻る" Click="Back_Click" ToolTip="前に見ていたフォルダへ（BackSpace）" Margin="0,0,8,0"/>
-          <Button x:Name="UpBtn" Style="{StaticResource Btn}" Content="上のフォルダ" Click="Up_Click" ToolTip="1つ上のフォルダへ（Alt と ↑）" Margin="0,0,8,0"/>
-          <Button x:Name="OpenBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="ファイルを開く" Click="Open_Click" Margin="8,0,0,0"/>
-          <Border Background="{StaticResource Field}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Height="38">
-            <TextBox x:Name="PathBox" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Text}" CaretBrush="White" Padding="9,0" VerticalContentAlignment="Center" FontSize="15"
-                     PreviewKeyDown="Path_Key" GotKeyboardFocus="Path_Focus" ToolTip="場所を入れて Enter でも開けます"/>
+          <Button x:Name="BackBtn" Style="{StaticResource Btn}" Click="Back_Click" ToolTip="前に見ていたフォルダへ戻る（BackSpace）" Margin="0,0,8,0" Padding="9,8"><l:LineIcon Kind="back" Size="19"/></Button>
+          <Button x:Name="UpBtn" Style="{StaticResource Btn}" Click="Up_Click" ToolTip="1つ上のフォルダへ（Alt と ↑）" Margin="0,0,10,0" Padding="9,8"><l:LineIcon Kind="up" Size="19"/></Button>
+          <Button x:Name="OpenBtn" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="ファイルを開く" Click="Open_Click" Margin="10,0,0,0" Padding="18,8"/>
+          <Border x:Name="SearchBox" DockPanel.Dock="Right" Background="{DynamicResource Field}" BorderBrush="{DynamicResource BtnLine}" BorderThickness="1" CornerRadius="{DynamicResource RField}" Width="210" Height="38" Margin="10,0,0,0">
+            <DockPanel>
+              <l:LineIcon Kind="search" Size="17" Margin="12,0,0,0" Foreground="{DynamicResource Sub}"/>
+              <Grid>
+                <TextBlock x:Name="SearchHint" Text="この中を探す" Foreground="{DynamicResource Sub}" Margin="11,0,4,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                <TextBox x:Name="Search" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Text}" Padding="7,0" VerticalContentAlignment="Center" FontSize="15" TextChanged="Search_Changed"/>
+              </Grid>
+            </DockPanel>
+          </Border>
+          <Border Background="{DynamicResource Field}" BorderBrush="{DynamicResource BtnLine}" BorderThickness="1" CornerRadius="{DynamicResource RField}" Height="38">
+            <DockPanel>
+              <l:LineIcon Kind="folder" Size="18" Margin="13,0,0,0" Foreground="{DynamicResource FolderIc}"/>
+              <TextBox x:Name="PathBox" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Text}" Padding="7,0" VerticalContentAlignment="Center" FontSize="15"
+                       PreviewKeyDown="Path_Key" GotKeyboardFocus="Path_Focus" ToolTip="場所を入れて Enter でも開けます"/>
+            </DockPanel>
           </Border>
         </DockPanel>
       </Border>
 
-      <Border x:Name="Side" DockPanel.Dock="Left" Width="210" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+      <Border x:Name="Side" DockPanel.Dock="Left" Width="220" Background="{DynamicResource SideBg}" BorderBrush="{DynamicResource SideLine}" BorderThickness="{DynamicResource TSide}" CornerRadius="{DynamicResource RSide}" Margin="{DynamicResource MSide}">
         <DockPanel>
-          <TextBlock DockPanel.Dock="Bottom" x:Name="Ver" Foreground="#6B7280" FontSize="12" Margin="14,4,8,8"/>
+          <TextBlock DockPanel.Dock="Bottom" x:Name="Ver" Foreground="{DynamicResource Sub}" Opacity="0.7" FontSize="12" Margin="16,2,8,10"/>
+          <Button DockPanel.Dock="Bottom" x:Name="LookBtn" Style="{StaticResource Btn}" Click="Look_Click" Margin="12,6,12,6" FontSize="13"/>
           <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
             <ItemsControl x:Name="Places" Focusable="False" Margin="8,10"/>
           </ScrollViewer>
         </DockPanel>
       </Border>
 
-      <WrapPanel x:Name="Tools" DockPanel.Dock="Top" Margin="18,12,18,0">
-        <Border Background="{StaticResource Field}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Width="230" Height="38" Margin="0,0,8,8">
-          <Grid>
-            <TextBlock x:Name="SearchHint" Text="この中を名前で探す" Foreground="#6B7280" Margin="13,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
-            <TextBox x:Name="Search" Background="Transparent" BorderThickness="0" Foreground="{StaticResource Text}" CaretBrush="White" Padding="9,0" VerticalContentAlignment="Center" FontSize="15" TextChanged="Search_Changed"/>
-          </Grid>
-        </Border>
-        <Button x:Name="SortBtn" Style="{StaticResource Btn}" Click="Sort_Click" Margin="0,0,8,8"/>
-        <Button x:Name="GridBtn" Style="{StaticResource Btn}" Content="絵で並べる" Click="Grid_Click" Margin="0,0,0,8"/>
-        <Button x:Name="ListBtn" Style="{StaticResource Btn}" Content="名前の一覧" Click="List_Click" Margin="0,0,8,8"/>
-        <Button Style="{StaticResource Btn}" Content="更新" Click="Refresh_Click" ToolTip="フォルダを読み直します（F5）" Margin="0,0,8,8"/>
-        <Button x:Name="PinBtn" Style="{StaticResource Btn}" Content="左に登録" Click="Pin_Click" ToolTip="このフォルダを、左の「登録したフォルダ」に加えます" Margin="0,0,8,8"/>
-        <Button x:Name="ExploreBtn" Style="{StaticResource Btn}" Content="エクスプローラーで開く" Click="Explore_Click" Margin="0,0,14,8"/>
-        <TextBlock x:Name="Status" Foreground="{StaticResource Sub}" FontSize="13" VerticalAlignment="Center"/>
-      </WrapPanel>
+      <DockPanel x:Name="Tools" DockPanel.Dock="Top" Margin="24,14,18,0">
+        <StackPanel DockPanel.Dock="Left" MaxWidth="360" Margin="0,0,16,8">
+          <TextBlock x:Name="DirTitle" FontSize="23" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="Status" Foreground="{DynamicResource Sub}" FontSize="13" Margin="0,2,0,0"/>
+        </StackPanel>
+        <WrapPanel HorizontalAlignment="Right" VerticalAlignment="Center">
+          <Button x:Name="GridBtn" Style="{StaticResource Btn}" Content="絵" Click="Grid_Click" ToolTip="絵で並べる" Margin="0,0,4,8" Padding="15,8"/>
+          <Button x:Name="ListBtn" Style="{StaticResource Btn}" Content="一覧" Click="List_Click" ToolTip="名前の一覧" Margin="0,0,10,8" Padding="15,8"/>
+          <Button x:Name="SortBtn" Style="{StaticResource Btn}" Click="Sort_Click" Margin="0,0,8,8"/>
+          <Button x:Name="ZoomBtn" Style="{StaticResource Btn}" Click="Zoom_Click" ToolTip="この画面の文字の大きさ（Ctrl を押しながらホイールでも）" Margin="0,0,8,8"/>
+          <Button Style="{StaticResource Btn}" Content="更新" Click="Refresh_Click" ToolTip="フォルダを読み直します（F5）" Margin="0,0,8,8"/>
+          <Button x:Name="PinBtn" Style="{StaticResource Btn}" Content="左に登録" Click="Pin_Click" ToolTip="このフォルダを、左の「登録したフォルダ」に加えます" Margin="0,0,8,8"/>
+          <Button x:Name="ExploreBtn" Style="{StaticResource Btn}" Content="エクスプローラーで開く" Click="Explore_Click" Margin="0,0,0,8"/>
+        </WrapPanel>
+      </DockPanel>
 
       <Grid>
-        <ItemsControl x:Name="List" Focusable="False" Margin="18,14,4,0" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Standard" VirtualizingPanel.ScrollUnit="Pixel">
+        <ItemsControl x:Name="List" Focusable="False" Margin="24,4,4,0" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Standard" VirtualizingPanel.ScrollUnit="Pixel">
           <ItemsControl.Template>
             <ControlTemplate TargetType="ItemsControl">
               <ScrollViewer x:Name="Sv" CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"><ItemsPresenter/></ScrollViewer>
@@ -157,7 +175,7 @@
         </ItemsControl>
       </Grid>
     </DockPanel>
-    <Border x:Name="Toast" Background="#E61F2937" BorderBrush="{StaticResource Hover}" BorderThickness="1" CornerRadius="10" Padding="18,10" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,40" Visibility="Collapsed">
+    <Border x:Name="Toast" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Hover}" BorderThickness="1" CornerRadius="10" Padding="18,10" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,40" Visibility="Collapsed">
       <TextBlock x:Name="ToastText" TextWrapping="Wrap" MaxWidth="700" LineHeight="22"/>
     </Border>
   </Grid>

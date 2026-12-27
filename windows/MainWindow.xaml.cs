@@ -13,6 +13,7 @@ namespace MediaPlayerWin;
 
 public record HeadRow(string Text);
 public record HintRow(string Text);
+public record ColsRow;
 public record ListRow(Card Item);
 public class GridRow
 {
@@ -51,12 +52,14 @@ public partial class MainWindow : Window
             && s.Y + 100 < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight;
         if (on) { Left = s.X; Top = s.Y; } else WindowStartupLocation = WindowStartupLocation.CenterScreen;
         if (s.Max) WindowState = WindowState.Maximized;
-        Ver.Text = "MediaPlayer Windows版 v" + typeof(App).Assembly.GetName().Version!.ToString(3);
+        LookBtn.Content = "見た目：" + Look.Now.Name;
+        Ver.Text = "Windows版 v" + typeof(App).Assembly.GetName().Version!.ToString(3);
 
         _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); Toast.Visibility = Visibility.Collapsed; };
         _layoutTimer.Tick += (_, _) => { _layoutTimer.Stop(); if (_player == null) Render(); };
         List.SizeChanged += (_, e) => { if (e.WidthChanged) { _layoutTimer.Stop(); _layoutTimer.Start(); } };
-        SizeChanged += (_, _) => Side.Visibility = ActualWidth < 720 ? Visibility.Collapsed : Visibility.Visible;
+        SizeChanged += (_, _) => FitBrowser();
+        SetZoom(Store.S.Zoom, false);
         PreviewKeyDown += OnKey;
         Drop += OnDrop;
         DragOver += OnDragOver;
@@ -112,11 +115,11 @@ public partial class MainWindow : Window
         var mine = Store.S.Folders.ToList();
         var rows = await Task.Run(() =>
         {
-            var l = new List<object> { new Place("最近見た動画", Recent) };
-            void Known(string name, string path) { if (path != "" && Directory.Exists(path)) l.Add(new Place(name, path)); }
-            Known("デスクトップ", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
-            Known("ダウンロード", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"));
-            Known("ビデオ", Environment.GetFolderPath(Environment.SpecialFolder.MyVideos));
+            var l = new List<object> { new Place("最近見た動画", Recent, "clock") };
+            void Known(string name, string path, string icon) { if (path != "" && Directory.Exists(path)) l.Add(new Place(name, path, icon)); }
+            Known("デスクトップ", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "desk");
+            Known("ダウンロード", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"), "down");
+            Known("ビデオ", Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "film");
             l.Add(new HeadRow("PC"));
             foreach (var d in DriveInfo.GetDrives())
             {
@@ -124,7 +127,7 @@ public partial class MainWindow : Window
                 {
                     if (!d.IsReady) continue;
                     var n = d.Name.TrimEnd('\\');
-                    l.Add(new Place(d.VolumeLabel == "" ? n : $"{d.VolumeLabel} ({n})", d.Name));
+                    l.Add(new Place(d.VolumeLabel == "" ? n : $"{d.VolumeLabel} ({n})", d.Name, "drive"));
                 }
                 catch (Exception x) { Store.Log("drive " + d.Name + ": " + x.Message); }
             }
@@ -132,7 +135,7 @@ public partial class MainWindow : Window
             foreach (var f in mine)
             {
                 var n = Path.GetFileName(f.TrimEnd('\\'));
-                l.Add(new Place(n == "" ? f : n, f, true));
+                l.Add(new Place(n == "" ? f : n, f, "folder", true));
             }
             return l;
         });
@@ -164,8 +167,9 @@ public partial class MainWindow : Window
         PinBtn.Visibility = recent || s.Folders.Contains(_dir, StringComparer.OrdinalIgnoreCase) ? Visibility.Collapsed : Visibility.Visible;
         SortBtn.Visibility = recent ? Visibility.Collapsed : Visibility.Visible;
         SortBtn.Content = Sorts.First(x => x.Key == s.Sort || x.Key == "name" && !Sorts.Any(y => y.Key == s.Sort)).Label + "  ▾";
-        GridBtn.Background = (Brush)FindResource(s.Pictures ? "Accent" : "Line");
-        ListBtn.Background = (Brush)FindResource(s.Pictures ? "Line" : "Accent");
+        Ui.SetOn(GridBtn, s.Pictures); Ui.SetOn(ListBtn, !s.Pictures);
+        var name = Path.GetFileName(_dir.TrimEnd('\\'));
+        DirTitle.Text = recent ? "最近見た動画" : name == "" ? _dir : name;
         MarkPlace();
 
         var files = recent ? _files : Library.Sort(_files, s.Sort);
@@ -183,6 +187,7 @@ public partial class MainWindow : Window
         else if (!_loading && _error == null && files.Count == 0)
             rows.Add(new HintRow(recent ? "まだ見た動画がありません。" : dirs.Count == 0 ? "このフォルダには、フォルダも動画もありません。" : "このフォルダに動画はありません。下のフォルダを開いてください。"));
 
+        if (!s.Pictures && !recent && cards.Count > 0) rows.Add(new ColsRow());
         if (!s.Pictures) rows.AddRange(cards.Select(c => new ListRow(c)));
         else
         {
@@ -309,6 +314,71 @@ public partial class MainWindow : Window
     void Refresh() { LoadPlaces(); Reload(); }
     void Grid_Click(object s, RoutedEventArgs e) { Store.S.Pictures = true; Store.Save(); Render(); }
     void List_Click(object s, RoutedEventArgs e) { Store.S.Pictures = false; Store.Save(); Render(); }
+
+    void Col_Click(object s, RoutedEventArgs e) { Store.S.Sort = (string)((FrameworkElement)s).Tag; Store.Save(); Render(); }
+
+    /// <summary>見た目を変える。</summary>
+    public void SetLook(string key)
+    {
+        Store.S.Look = key;
+        Store.Save();
+        Look.Apply(key);
+        LookBtn.Content = "見た目：" + Look.Now.Name;
+        _player?.ApplyLook();
+    }
+
+    // ---- フォルダの画面の大きさ ----
+    static readonly (string Name, double Z)[] Zooms = { ("最小", 0.7), ("小", 0.8), ("中", 0.9), ("大", 1.0) };
+    static int ZoomIndex => Array.IndexOf(Zooms, Zooms.MinBy(x => Math.Abs(x.Z - Store.S.Zoom)));
+
+    void SetZoom(double z, bool save = true)
+    {
+        Store.S.Zoom = z;
+        if (save) Store.Save();
+        Browser.LayoutTransform = new ScaleTransform(z, z);
+        ZoomBtn.Content = "文字：" + Zooms[ZoomIndex].Name;
+        FitBrowser();
+    }
+
+    void FitBrowser()
+    {
+        bool narrow = ActualWidth > 0 && ActualWidth / Store.S.Zoom < 720;
+        Side.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        SearchBox.Width = narrow ? 120 : 210;
+    }
+
+    void Zoom_Click(object s, RoutedEventArgs e)
+    {
+        var m = new ContextMenu { PlacementTarget = ZoomBtn, Placement = PlacementMode.Bottom };
+        for (int n = 0; n < Zooms.Length; n++)
+        {
+            var z = Zooms[n];
+            var i = new MenuItem { Header = z.Name, IsChecked = n == ZoomIndex };
+            i.Click += (_, _) => SetZoom(z.Z);
+            m.Items.Add(i);
+        }
+        m.IsOpen = true;
+    }
+
+    void Browser_Wheel(object s, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.Control) return;
+        e.Handled = true;
+        int n = Math.Clamp(ZoomIndex + Math.Sign(e.Delta), 0, Zooms.Length - 1);
+        if (n != ZoomIndex) SetZoom(Zooms[n].Z);
+    }
+
+    void Look_Click(object s, RoutedEventArgs e)
+    {
+        var m = new ContextMenu { PlacementTarget = LookBtn, Placement = PlacementMode.Top };
+        foreach (var k in Look.All)
+        {
+            var i = new MenuItem { Header = $"{k.Name}（{k.Note}）", IsChecked = k == Look.Now };
+            i.Click += (_, _) => SetLook(k.Key);
+            m.Items.Add(i);
+        }
+        m.IsOpen = true;
+    }
 
     void Sort_Click(object s, RoutedEventArgs e)
     {
