@@ -125,7 +125,7 @@ public partial class PlayerView : UserControl
         if (_closed || gen != _gen) return;
         Loading.Visibility = Visibility.Visible;
         LoadingText.Text = "読みこみ中…";
-        _started = _tracksSet = _resumed = false;
+        _started = _tracksSet = _resumed = false; _unmute = 5;
         _discResume = 0;
         _pos = at; _dur = _rec.Dur; _seekTo = -1;
         _openedAt = _lastSave = DateTime.UtcNow;
@@ -177,7 +177,8 @@ public partial class PlayerView : UserControl
     public void HideNow()
     {
         SavePos();
-        if (_mp != null) _mp.Mute = true;
+        // Mute は使わない。Windows がアプリの「消音」として覚えてしまい、次の動画から音が出なくなる
+        _mp?.SetPause(true);
         Visibility = Visibility.Collapsed;
         if (_overWin != null) _overWin.Visibility = Visibility.Collapsed;
     }
@@ -252,6 +253,7 @@ public partial class PlayerView : UserControl
         ChapBtn.Visibility = _started && (mp.ChapterCount > 1 || mp.TitleCount > 1) ? Visibility.Visible : Visibility.Collapsed;
         if (_started && (DateTime.UtcNow - _openedAt).TotalSeconds > 5) Vlc.PlayedOk();
         if (_started && !_resumed && _discResume > 0) ResumeDisc(mp);
+        if (_started) Unmute(mp);
         if (!_tracksSet && _started) ApplyTracks();
 
         if (t >= 0)
@@ -300,6 +302,19 @@ public partial class PlayerView : UserControl
         if (_rec.Spu is { } s && s < su.Length && su[s].Id != mp.Spu) mp.SetSpu(su[s].Id);
         if (_rec.SpuDelay != 0) mp.SetSpuDelay((long)(_rec.SpuDelay * 1e6));
         if (_rec.Channel != 0) mp.SetChannel((AudioOutputChannel)_rec.Channel);
+    }
+
+    int _unmute; // Windows 側の消音を外す残り回数
+    /// <summary>
+    /// 音が出はじめた所で、Windows の音量ミキサーに残っている消音（1.2.0 までの不具合など）を外す。
+    /// 音の出口ができる前は効かないので、できてから何度か行う。そのあとは、使う人がミキサーで消しても触らない。
+    /// </summary>
+    void Unmute(MediaPlayer mp)
+    {
+        if (_unmute <= 0 || mp.Volume < 0) return;
+        _unmute--;
+        mp.Mute = false;
+        ApplyAudio();
     }
 
     void ApplyAudio()
