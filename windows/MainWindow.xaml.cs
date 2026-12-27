@@ -511,6 +511,7 @@ public partial class MainWindow : Window
     async void OnClosing(object? sender, CancelEventArgs e)
     {
         if (_closing) return;
+        App.StopListening();
         var s = Store.S;
         var b = Full || Mini ? _before : WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         s.Max = Full || Mini ? _wasMax : WindowState == WindowState.Maximized;

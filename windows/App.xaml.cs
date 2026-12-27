@@ -16,13 +16,8 @@ public partial class App : Application
         // 吹き出しが、開いたまま残らないようにする
         System.Windows.Controls.ToolTipService.ShowDurationProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(4000));
         // 2つめを開いたときは、先に開いている方に動画を渡して終わる（記録の取り合いを防ぐ）
-        _mutex = new Mutex(true, Key, out bool first);
-        if (!first)
-        {
-            SendToFirst(e.Args);
-            Shutdown();
-            return;
-        }
+        if (!First(e.Args)) { Shutdown(); return; }
+        _ = Task.Run(Listen); // 準備に十数秒かかることがあるので、待ち受けは先に始める
         DispatcherUnhandledException += (_, x) =>
         {
             Store.Log(x.Exception.ToString());
@@ -45,7 +40,6 @@ public partial class App : Application
         var w = new MainWindow();
         MainWindow = w;
         w.Show();
-        _ = Listen(w);
         if (Vlc.CrashedLastTime()) w.ShowToast("前に再生中に止まったので、グラフィックボードを使わない再生に切りかえました。\n再生画面の「その他」でもどせます。", 10);
         if (e.Args.Length > 0) w.OpenPaths(e.Args);
     }
@@ -57,31 +51,56 @@ public partial class App : Application
         catch (FormatException) { }
     }
 
-    static void SendToFirst(string[] args)
+    /// <summary>
+    /// 先に開いているものがあれば動画を渡して false、無ければ自分が「先の方」になって true。
+    /// 先の方がちょうど閉じている途中なら、閉じ終わるのを待って自分が開く。
+    /// </summary>
+    bool First(string[] args)
     {
-        try
+        _mutex = new Mutex(false, Key);
+        var until = DateTime.UtcNow.AddSeconds(30);
+        do
         {
-            using var p = new NamedPipeClientStream(".", Key, PipeDirection.Out);
-            p.Connect(2000);
-            p.Write(Encoding.UTF8.GetBytes(string.Join("\n", args.Select(Path.GetFullPath))));
-        }
-        catch (Exception x) { Store.Log("send: " + x.Message); }
+            try { if (_mutex.WaitOne(100)) return true; }
+            catch (AbandonedMutexException) { return true; } // 先の方が終わった（このとき自分のものになっている）
+            try
+            {
+                using var p = new NamedPipeClientStream(".", Key, PipeDirection.Out);
+                p.Connect(200);
+                p.Write(Encoding.UTF8.GetBytes(string.Join("\n", args.Select(Path.GetFullPath))));
+                return false;
+            }
+            catch (Exception x) when (x is TimeoutException or IOException) { }
+        } while (DateTime.UtcNow < until);
+        Store.Log("send: 先に開いているものから返事がありません");
+        MessageBox.Show("先に開いている MediaPlayer から返事がありません。\n少し待ってから、もう一度開いてください。", "MediaPlayer");
+        return false;
     }
 
-    static async Task Listen(MainWindow w)
+    static readonly CancellationTokenSource Quit = new();
+    /// <summary>閉じはじめたら、もう受けとらない（受けとっても開けないため）。</summary>
+    public static void StopListening() => Quit.Cancel();
+
+    async Task Listen()
     {
-        while (true)
+        while (!Quit.IsCancellationRequested)
         {
             try
             {
                 using var s = new NamedPipeServerStream(Key, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                await s.WaitForConnectionAsync();
+                await s.WaitForConnectionAsync(Quit.Token);
                 using var r = new StreamReader(s, Encoding.UTF8);
                 var t = await r.ReadToEndAsync();
-                w.BringToFront();
-                if (t.Length > 0) w.OpenPaths(t.Split('\n'));
+                // 画面の準備ができてから順に行われる
+                _ = Dispatcher.BeginInvoke(() =>
+                {
+                    if (MainWindow is not MainWindow w) return;
+                    w.BringToFront();
+                    if (t.Length > 0) w.OpenPaths(t.Split('\n'));
+                });
             }
-            catch (Exception x) { Store.Log("listen: " + x.Message); await Task.Delay(2000); }
+            catch (OperationCanceledException) { }
+            catch (Exception x) { Store.Log("listen: " + x.Message); await Task.Delay(500); }
         }
     }
 
