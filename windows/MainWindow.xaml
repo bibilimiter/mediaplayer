@@ -59,7 +59,7 @@
       <Button Click="Card_Click" MouseRightButtonUp="Card_Right" DataContext="{Binding Item}" Style="{StaticResource Btn}" Margin="0,0,14,0" ToolTip="{Binding Tip}" ToolTipService.InitialShowDelay="900">
         <Button.Template>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="b" Background="{DynamicResource RowBg}" BorderBrush="{DynamicResource RowLine}" BorderThickness="{DynamicResource TRow}" CornerRadius="{DynamicResource RRow}" Margin="{DynamicResource MRow}" Padding="10,7" MinHeight="50">
+            <Border x:Name="b" Background="{DynamicResource RowBg}" BorderBrush="{DynamicResource RowLine}" BorderThickness="{DynamicResource TRow}" CornerRadius="{DynamicResource RRow}" Margin="{DynamicResource MRow}" Padding="10,4" MinHeight="42">
               <DockPanel>
                 <Grid DockPanel.Dock="Left" Width="32" Height="32">
                   <Border CornerRadius="10" Background="{DynamicResource FilmBox}" Visibility="{Binding FilmVis}"><l:LineIcon Kind="film" Foreground="{DynamicResource FilmIc}"/></Border>
@@ -96,7 +96,7 @@
       <Button Click="Place_Click" MouseRightButtonUp="Place_Right" ToolTip="{Binding Tip}" ToolTipService.InitialShowDelay="900" Style="{StaticResource Btn}">
         <Button.Template>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="b" Background="#01000000" CornerRadius="{DynamicResource RSel}" Padding="10,8" TextElement.Foreground="{DynamicResource Text}">
+            <Border x:Name="b" Background="#01000000" CornerRadius="{DynamicResource RSel}" Padding="10,7" TextElement.Foreground="{DynamicResource Text}">
               <DockPanel>
                 <l:LineIcon Kind="{Binding Icon}" Size="18" Margin="0,0,10,0"/>
                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
@@ -113,7 +113,7 @@
   </Window.Resources>
 
   <Grid x:Name="Root">
-    <DockPanel x:Name="Browser" Focusable="True" FocusVisualStyle="{x:Null}" Background="{DynamicResource Bg}" MouseLeftButtonDown="Blank_Down">
+    <DockPanel x:Name="Browser" Focusable="True" FocusVisualStyle="{x:Null}" Background="{DynamicResource Bg}" MouseLeftButtonDown="Blank_Down" PreviewMouseWheel="Browser_Wheel">
       <Border DockPanel.Dock="Top" Background="{DynamicResource HeadBar}" BorderBrush="{DynamicResource SideLine}" BorderThickness="0,0,0,1" Padding="18,12">
         <DockPanel>
           <Button x:Name="BackBtn" Style="{StaticResource Btn}" Click="Back_Click" ToolTip="前に見ていたフォルダへ戻る（BackSpace）" Margin="0,0,8,0" Padding="9,8"><l:LineIcon Kind="back" Size="19"/></Button>
@@ -157,6 +157,7 @@
           <Button x:Name="GridBtn" Style="{StaticResource Btn}" Content="絵" Click="Grid_Click" ToolTip="絵で並べる" Margin="0,0,4,8" Padding="15,8"/>
           <Button x:Name="ListBtn" Style="{StaticResource Btn}" Content="一覧" Click="List_Click" ToolTip="名前の一覧" Margin="0,0,10,8" Padding="15,8"/>
           <Button x:Name="SortBtn" Style="{StaticResource Btn}" Click="Sort_Click" Margin="0,0,8,8"/>
+          <Button x:Name="ZoomBtn" Style="{StaticResource Btn}" Click="Zoom_Click" ToolTip="この画面の文字の大きさ（Ctrl を押しながらホイールでも）" Margin="0,0,8,8"/>
           <Button Style="{StaticResource Btn}" Content="更新" Click="Refresh_Click" ToolTip="フォルダを読み直します（F5）" Margin="0,0,8,8"/>
           <Button x:Name="PinBtn" Style="{StaticResource Btn}" Content="左に登録" Click="Pin_Click" ToolTip="このフォルダを、左の「登録したフォルダ」に加えます" Margin="0,0,8,8"/>
           <Button x:Name="ExploreBtn" Style="{StaticResource Btn}" Content="エクスプローラーで開く" Click="Explore_Click" Margin="0,0,0,8"/>

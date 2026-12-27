@@ -37,6 +37,7 @@ public class Settings
     public bool Boost { get; set; }
     public bool Comp { get; set; }
     public int SubScale { get; set; } = 100;
+    public double Zoom { get; set; } = 0.8;          // フォルダの画面の大きさ
     public bool MiniBar { get; set; } = true;
     public string BarColor { get; set; } = "";       // シークバーの色（空なら見た目に合わせる）
     public string Look { get; set; } = "float";      // 見た目（Look.cs）
