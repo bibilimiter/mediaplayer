@@ -50,7 +50,7 @@ public partial class PlayerView : UserControl
         _tick.Tick += (_, _) => Tick();
         _hide.Tick += (_, _) => HideCtl();
         _flash.Tick += (_, _) => { _flash.Stop(); Mark.Visibility = Visibility.Collapsed; };
-        _click.Tick += (_, _) => { _click.Stop(); if (Ctl.Visibility == Visibility.Visible) HideCtl(true); else ShowCtl(); };
+        _click.Tick += (_, _) => { _click.Stop(); CheckMenu(); if (_menu) return; _clicked = true; Toggle(); };
 
         Over.MouseMove += Over_Move;
         Over.MouseLeftButtonDown += Over_Down;
@@ -526,6 +526,7 @@ public partial class PlayerView : UserControl
 
     // ---------------------------------------------------------------- マウス
 
+    bool _clicked; // いまのクリックで、再生・一時停止を切りかえたか
     void Over_Down(object s, MouseButtonEventArgs e)
     {
         if ((DateTime.UtcNow - _shownAt).TotalMilliseconds < 600) return; // 一覧でダブルクリックしたときの2回目
@@ -533,9 +534,15 @@ public partial class PlayerView : UserControl
         if (Panel.Visibility == Visibility.Visible) { if (!Panel.IsMouseOver) ClosePanel(); return; }
         // メニューと見分けられないディスクもあるので、押したことは DVD ならいつでも伝える（項目が無ければ何も起きない）
         if (_disc == DiscKind.Dvd && !TopBar.IsMouseOver && !BottomBar.IsMouseOver) MenuMouse(e.GetPosition(Over), true);
-        if (_menu) return;
-        if (e.ClickCount == 2) { _click.Stop(); _win.SetFull(!_win.Full); return; }
-        if (e.ClickCount == 1) { _click.Stop(); _click.Start(); }
+        if (_menu || BottomBar.IsMouseOver) return; // 下のバーの、ボタンの間を押しても止めない
+        if (e.ClickCount == 2)
+        {
+            _click.Stop();
+            if (_clicked) { _clicked = false; Toggle(); } // ゆっくりのダブルクリックで、1回目がもう効いていたら元にもどす
+            _win.SetFull(!_win.Full);
+            return;
+        }
+        if (e.ClickCount == 1) { _clicked = false; _click.Stop(); _click.Start(); }
     }
 
     double SeekSec(MouseEventArgs e) => _dur * Math.Clamp(e.GetPosition(Seek).X / Math.Max(1, Seek.ActualWidth), 0, 1);
@@ -1086,7 +1093,7 @@ public partial class PlayerView : UserControl
     {
         var xs = new[]
         {
-            ("マウスを動かす", "ボタンが出る（しばらくすると消える）"), ("1回押す", "ボタンを出す／かくす"), ("ダブルクリック・F", "全画面／元にもどす"),
+            ("マウスを動かす", "ボタンが出る（しばらくすると消える）"), ("画面をクリック", "再生／一時停止"), ("ダブルクリック・F", "全画面／元にもどす"),
             ("スペース", "再生／一時停止"), ("← →", "10秒もどる／すすむ（Shift といっしょで1分）"), ("ホイール・↑ ↓", "音量"), ("M", "音を消す／出す"),
             ("S ・ D", "速さを 0.1 ずつ遅く・速く（[ ・ ] でも）"), ("R", "速さを 1.0 にもどす"), ("N　P", "次の動画／前の動画"), ("B", "しおりを付ける"), ("C", "いまの場面を画像でしまう"), ("Esc", "全画面をやめる／一覧にもどる"),
         };
