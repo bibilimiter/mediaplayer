@@ -8,7 +8,7 @@
     <Grid x:Name="Over" Background="#01000000" TextElement.Foreground="{StaticResource Text}" TextElement.FontFamily="Yu Gothic UI, Meiryo, Segoe UI" TextElement.FontSize="14" UseLayoutRounding="True" AllowDrop="True">
       <!-- ボタンをかくしている間の、細い進み具合バー -->
       <Grid x:Name="MiniBar" Height="4" VerticalAlignment="Bottom" Background="#38FFFFFF" IsHitTestVisible="False" Visibility="Collapsed">
-        <Rectangle x:Name="MiniFill" Fill="#E6FFFFFF" HorizontalAlignment="Left" Width="0"/>
+        <Rectangle x:Name="MiniFill" Fill="{DynamicResource Bar}" HorizontalAlignment="Left" Width="0"/>
       </Grid>
 
       <Border x:Name="Loading" Background="#B4000000" CornerRadius="8" Padding="18,9" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,120,0,0" IsHitTestVisible="False">
@@ -24,7 +24,7 @@
         </Border>
 
         <DockPanel x:Name="TopBar" VerticalAlignment="Top" Margin="16,12">
-          <Button Style="{StaticResource Glass}" Content="‹ 棚" Click="Back_Click"/>
+          <Button Style="{StaticResource Glass}" Content="‹ 一覧" Click="Back_Click"/>
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
             <Button x:Name="TimerBtn" Style="{StaticResource Primary}" Margin="8,0,0,0" Visibility="Collapsed" Click="Timer_Click"/>
             <Button x:Name="ChapBtn" Style="{StaticResource Glass}" Content="チャプター" Margin="8,0,0,0" Visibility="Collapsed" Click="Chap_Click"/>
@@ -54,9 +54,9 @@
             <TextBlock x:Name="TimeAll" DockPanel.Dock="Right" Text="0:00" MinWidth="52" TextAlignment="Center" VerticalAlignment="Center"/>
             <Grid x:Name="Seek" Height="34" Background="#01000000" Cursor="Hand" Margin="8,0">
               <Rectangle Height="6" RadiusX="3" RadiusY="3" Fill="#52FFFFFF"/>
-              <Rectangle x:Name="SeekFill" Height="6" RadiusX="3" RadiusY="3" Fill="White" HorizontalAlignment="Left" Width="0"/>
+              <Rectangle x:Name="SeekFill" Height="6" RadiusX="3" RadiusY="3" Fill="{DynamicResource Bar}" HorizontalAlignment="Left" Width="0"/>
               <Canvas x:Name="Marks" IsHitTestVisible="False"/>
-              <Canvas IsHitTestVisible="False"><Ellipse x:Name="Knob" Width="18" Height="18" Fill="White" Canvas.Top="8" Canvas.Left="-9"/></Canvas>
+              <Canvas IsHitTestVisible="False"><Ellipse x:Name="Knob" Width="18" Height="18" Fill="{DynamicResource Bar}" Canvas.Top="8" Canvas.Left="-9"/></Canvas>
             </Grid>
           </DockPanel>
           <DockPanel x:Name="LowRow">

@@ -37,6 +37,8 @@ public partial class PlayerView : UserControl
     double _seekTo = -1; DateTime _seekAt;   // 動かした直後に、つまみが元の場所へ跳ねないようにする
     bool _drag, _volDrag, _muted, _closed;
     DateTime _sleepAt; bool _sleepEnd;
+    readonly DateTime _shownAt = DateTime.UtcNow;
+    public string VideoPath => _item.Path;
     string _panel = "";
     Window? _overWin;
 
@@ -171,7 +173,7 @@ public partial class PlayerView : UserControl
         _ = Task.Run(() => { try { mp.Dispose(); vlc?.Dispose(); } catch (Exception x) { Store.Log("dispose: " + x.Message); } });
     }
 
-    /// <summary>棚へもどるとき、すぐに画面から消す（位置は CloseAsync の前に覚える）。</summary>
+    /// <summary>一覧へもどるとき、すぐに画面から消す（位置は CloseAsync の前に覚える）。</summary>
     public void HideNow()
     {
         SavePos();
@@ -196,7 +198,7 @@ public partial class PlayerView : UserControl
         Store.Save();
     }
 
-    Task Leave(string? message = null) => _win.BackToShelf(message);
+    Task Leave(string? message = null) => _win.BackToList(message);
 
     void Failed()
     {
@@ -427,6 +429,7 @@ public partial class PlayerView : UserControl
 
     void Over_Down(object s, MouseButtonEventArgs e)
     {
+        if ((DateTime.UtcNow - _shownAt).TotalMilliseconds < 600) return; // 一覧でダブルクリックしたときの2回目
         if (Help.Visibility == Visibility.Visible) return;
         if (Panel.Visibility == Visibility.Visible) { if (!Panel.IsMouseOver) ClosePanel(); return; }
         // メニューと見分けられないディスクもあるので、押したことは DVD ならいつでも伝える（項目が無ければ何も起きない）
@@ -797,6 +800,7 @@ public partial class PlayerView : UserControl
         Row("小さい窓で見る（いつも手前に出す）：" + (_win.Mini ? "オン" : "オフ"), () => { ClosePanel(); _win.SetMini(!_win.Mini); });
         Row("終わったら次の動画を続けて再生：" + (Store.S.AutoNext ? "オン" : "オフ"), () => { Store.S.AutoNext = !Store.S.AutoNext; Store.Save(); MorePanel(); });
         Row("下の進み具合バー：" + (Store.S.MiniBar ? "オン" : "オフ"), () => { Store.S.MiniBar = !Store.S.MiniBar; Store.Save(); MorePanel(); });
+        Row("シークバーの色", BarPanel);
         Row("いまの場面を画像でしまう", () => { ClosePanel(); Shot(); });
         Row("グラフィックボードで軽く再生：" + (Vlc.Software ? "オフ" : "オン"), () =>
         {
@@ -806,6 +810,31 @@ public partial class PlayerView : UserControl
             _ = Start(_pos, paused);
         });
         Row("操作の説明", () => { ClosePanel(); Help.Visibility = Visibility.Visible; });
+    }
+
+    static readonly (string Name, string Color)[] BarColors =
+    {
+        ("白", "#FFFFFF"), ("赤", "#EF4444"), ("オレンジ", "#F97316"), ("黄", "#FACC15"), ("黄緑", "#A3E635"), ("緑", "#22C55E"),
+        ("水色", "#22D3EE"), ("青", "#3B82F6"), ("紫", "#A855F7"), ("ピンク", "#F472B6"), ("金", "#D4AF37"), ("灰", "#9CA3AF"),
+    };
+    void BarPanel()
+    {
+        Begin("bar");
+        Head("シークバーの色（押すと、すぐ変わります）");
+        GridOf(3, BarColors.Select(c => (c.Name, (Action)(() => { Store.S.BarColor = c.Color; Store.Save(); App.SetBar(c.Color); BarPanel(); }), Store.S.BarColor == c.Color)).ToArray());
+        // 名前だけでは分かりにくいので、色の見本を付ける
+        var g = (System.Windows.Controls.Primitives.UniformGrid)PanelBody.Children[^1];
+        for (int i = 0; i < BarColors.Length; i++)
+        {
+            var b = (Button)g.Children[i];
+            var t = (TextBlock)b.Content;
+            b.Content = null;
+            var p = new StackPanel();
+            p.Children.Add(new Rectangle { Width = 60, Height = 8, RadiusX = 4, RadiusY = 4, Margin = new Thickness(0, 0, 0, 5), Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString(BarColors[i].Color)) });
+            p.Children.Add(t);
+            b.Content = p;
+        }
+        Row("‹ その他にもどる", MorePanel);
     }
 
     void AddMark()
@@ -863,7 +892,7 @@ public partial class PlayerView : UserControl
         {
             ("マウスを動かす", "ボタンが出る（しばらくすると消える）"), ("1回押す", "ボタンを出す／かくす"), ("ダブルクリック・F", "全画面／元にもどす"),
             ("スペース", "再生／一時停止"), ("← →", "10秒もどる／すすむ（Shift といっしょで1分）"), ("ホイール・↑ ↓", "音量"), ("M", "音を消す／出す"),
-            ("S ・ D", "速さを 0.1 ずつ遅く・速く（[ ・ ] でも）"), ("R", "速さを 1.0 にもどす"), ("N　P", "次の動画／前の動画"), ("B", "しおりを付ける"), ("C", "いまの場面を画像でしまう"), ("Esc", "全画面をやめる／棚にもどる"),
+            ("S ・ D", "速さを 0.1 ずつ遅く・速く（[ ・ ] でも）"), ("R", "速さを 1.0 にもどす"), ("N　P", "次の動画／前の動画"), ("B", "しおりを付ける"), ("C", "いまの場面を画像でしまう"), ("Esc", "全画面をやめる／一覧にもどる"),
         };
         foreach (var (a, b) in xs)
         {

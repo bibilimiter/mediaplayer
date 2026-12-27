@@ -29,6 +29,7 @@ public abstract class Card : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
     protected void Changed(params string[] names) { foreach (var n in names) PropertyChanged?.Invoke(this, new(n)); }
     public abstract string Name { get; }
+    public virtual string Label => Name; // 一覧に出す名前
     public abstract string Info { get; }
     public abstract ImageSource? Thumb { get; }
     public virtual string Side1 => "";
@@ -71,6 +72,7 @@ public class VideoItem : Card
 
     public VideoRec? Rec => Store.Find(Id);
     public override string Name => System.IO.Path.GetFileNameWithoutExtension(FileName);
+    public override string Label => FileName;
     public bool Watching => Rec is { Done: false, Pos: > 5 };
     public override string Info
     {
@@ -111,40 +113,30 @@ public class VideoItem : Card
     public void Refresh() => Changed("");
 }
 
-public class FolderItem : Card
+public class FolderItem(string path) : Card
 {
-    public string Path { get; }
-    public DirNode? Node { get; }
-    readonly string _name;
-    readonly VideoItem? _first;
-    public FolderItem(string path, DirNode? node, string? name = null)
-    {
-        Path = path; Node = node;
-        _name = name ?? new DirectoryInfo(path).Name;
-        _first = node?.All().FirstOrDefault();
-        if (_first != null) _first.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Thumb)) Changed(nameof(Thumb)); };
-    }
-    public override string Name => _name;
+    public string Path => path;
+    public DateTime MTime { get; } = Date(path);
+    static DateTime Date(string p) { try { return Directory.GetLastWriteTime(p); } catch { return default; } }
+    public override string Name => System.IO.Path.GetFileName(path);
     public override bool IsFolder => true;
-    public override string Info => Node == null ? "見つかりません（つながっていないかもしれません）" : $"フォルダ ・ {Node.Count} 本";
-    public string ListInfo => Info;
-    public override string Side1 => Node == null ? "" : Fmt.Size(Node.TotalSize);
-    public override string Side2 => Node is { Count: > 0 } ? Fmt.Date(Node.Newest) : "";
-    public override ImageSource? Thumb => _first?.Thumb;
+    public override string Info => "フォルダ";
+    public string ListInfo => "";
+    public override string Side1 => "フォルダ";
+    public override string Side2 => MTime.Year > 1700 ? Fmt.Date(MTime) : "";
+    public override ImageSource? Thumb => null;
 }
 
-/// <summary>PC のフォルダを読んだもの。</summary>
-public class DirNode
+/// <summary>左の一覧に出す場所。</summary>
+public class Place(string name, string path, bool mine = false) : INotifyPropertyChanged
 {
-    public string Path = "";
-    public List<DirNode> Dirs = new();
-    public List<VideoItem> Files = new();
-    public int Count;
-    public long TotalSize;
-    public DateTime Newest;
-    public IEnumerable<VideoItem> All() => Files.Concat(Dirs.SelectMany(d => d.All()));
-    public DirNode? Find(string path) =>
-        string.Equals(Path, path, StringComparison.OrdinalIgnoreCase) ? this : Dirs.Select(d => d.Find(path)).FirstOrDefault(x => x != null);
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public string Name => name;
+    public string Path => path;
+    public bool Mine => mine;
+    public string? Tip => path.StartsWith('*') ? null : path;
+    bool _on;
+    public bool On { get => _on; set { if (_on != value) { _on = value; PropertyChanged?.Invoke(this, new(nameof(On))); } } }
 }
 
 public static class Library
@@ -158,31 +150,63 @@ public static class Library
     public static bool IsVideo(string p) => VideoExt.Contains(System.IO.Path.GetExtension(p));
     public static bool IsSub(string p) => SubExt.Contains(System.IO.Path.GetExtension(p));
 
-    static readonly EnumerationOptions EO = new() { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
+    const FileAttributes Skip = FileAttributes.Hidden | FileAttributes.System;
+    static readonly EnumerationOptions Here = new() { AttributesToSkip = Skip };
+    // 奥まで探すときは、別の場所へのリンクに入らない（輪になっていると終わらなくなる）
+    static readonly EnumerationOptions Deep = new() { AttributesToSkip = Skip | FileAttributes.ReparsePoint, IgnoreInaccessible = true, RecurseSubdirectories = true };
+    public const int FindMax = 1000;
 
-    public static DirNode? Scan(string path, int depth = 0)
+    static VideoItem? Item(FileInfo f)
     {
-        if (!Directory.Exists(path)) return null;
-        var n = new DirNode { Path = path };
+        try { return IsVideo(f.Name) && f.Length > 0 ? new VideoItem(f.FullName, f.Length, f.LastWriteTime) : null; }
+        catch (IOException) { return null; } // 読んでいる間に動かされたとき
+    }
+
+    /// <summary>フォルダのすぐ下だけを読む。</summary>
+    public static (List<string>, List<VideoItem>, string?) Read(string dir)
+    {
+        var dirs = new List<string>(); var files = new List<VideoItem>();
         try
         {
-            foreach (var e in new DirectoryInfo(path).EnumerateFileSystemInfos("*", EO))
+            foreach (var e in new DirectoryInfo(dir).EnumerateFileSystemInfos("*", Here))
+                if (e is DirectoryInfo) dirs.Add(e.FullName);
+                else if (Item((FileInfo)e) is { } v) files.Add(v);
+            return (dirs, files, null);
+        }
+        catch (UnauthorizedAccessException) { return (dirs, files, "このフォルダは、Windows の決まりで開けません。"); }
+        catch (Exception x)
+        {
+            Store.Log("read " + dir + ": " + x.Message);
+            return (dirs, files, "このフォルダは見つかりません。外付けのドライブや共有フォルダなら、つながっているか確かめて「更新」を押してください。");
+        }
+    }
+
+    static bool Hit(string name, string q) =>
+        q.Split((char[])[' ', '　'], StringSplitOptions.RemoveEmptyEntries).All(w => name.Contains(w, StringComparison.CurrentCultureIgnoreCase));
+
+    /// <summary>フォルダの奥まで、名前で探す。</summary>
+    public static (List<string>, List<VideoItem>, string?) Find(string dir, string q, CancellationToken ct)
+    {
+        var files = new List<VideoItem>();
+        try
+        {
+            foreach (var f in new DirectoryInfo(dir).EnumerateFiles("*", Deep))
             {
-                if (e is DirectoryInfo d)
-                {
-                    if (depth > 12 || d.LinkTarget != null) continue; // 輪になったリンクで終わらなくなるのを防ぐ
-                    var c = Scan(d.FullName, depth + 1);
-                    if (c is { Count: > 0 }) n.Dirs.Add(c);
-                }
-                else if (e is FileInfo f && IsVideo(f.Name) && f.Length > 0)
-                    n.Files.Add(new VideoItem(f.FullName, f.Length, f.LastWriteTime));
+                if (ct.IsCancellationRequested || files.Count >= FindMax) break;
+                if (Hit(f.Name, q) && Item(f) is { } v) files.Add(v);
             }
         }
-        catch (Exception x) { Store.Log("scan " + path + ": " + x.Message); }
-        n.Count = n.Files.Count + n.Dirs.Sum(d => d.Count);
-        n.TotalSize = n.Files.Sum(f => f.Size) + n.Dirs.Sum(d => d.TotalSize);
-        n.Newest = n.Files.Select(f => f.MTime).Concat(n.Dirs.Select(d => d.Newest)).DefaultIfEmpty().Max();
-        return n;
+        catch (Exception x) { Store.Log("find " + dir + ": " + x.Message); return (new(), files, "途中で読めなくなりました。"); }
+        return (new(), files, null);
+    }
+
+    /// <summary>最近見た順。もう無いファイルは出さない。</summary>
+    public static (List<string>, List<VideoItem>, string?) Recent(List<VideoRec> seen, string q)
+    {
+        var l = new List<VideoItem>();
+        foreach (var r in seen.Where(r => r.At != default && Hit(r.Name, q)).OrderByDescending(r => r.At).Take(60))
+            try { if (File.Exists(r.Path)) l.Add(VideoItem.FromFile(r.Path)); } catch (IOException) { }
+        return (new(), l, null);
     }
 
     public static List<VideoItem> Sort(IEnumerable<VideoItem> v, string how) => (how switch

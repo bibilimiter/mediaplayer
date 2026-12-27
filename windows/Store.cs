@@ -31,12 +31,14 @@ public class Settings
 {
     public List<string> Folders { get; set; } = new();
     public string Sort { get; set; } = "name";
-    public bool ListView { get; set; }
+    public bool Pictures { get; set; }       // 絵で並べるか（ふだんは名前の一覧）
+    public string LastDir { get; set; } = ""; // 最後に開いていたフォルダ
     public int Volume { get; set; } = 100;
     public bool Boost { get; set; }
     public bool Comp { get; set; }
     public int SubScale { get; set; } = 100;
     public bool MiniBar { get; set; } = true;
+    public string BarColor { get; set; } = "#FFFFFF"; // シークバーの色
     public bool AutoNext { get; set; }
     public bool Software { get; set; }
     public bool HelpShown { get; set; }

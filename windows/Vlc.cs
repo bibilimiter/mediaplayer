@@ -13,7 +13,7 @@ public enum DiscKind { None, Dvd, BluRay }
 
 public static class Vlc
 {
-    /// <summary>棚の絵とプレビュー用。これを持ち続けることで、再生を始めるときの部品の読みこみも1回で済む。</summary>
+    /// <summary>一覧の絵とプレビュー用。これを持ち続けることで、再生を始めるときの部品の読みこみも1回で済む。</summary>
     public static LibVLC Quiet { get; private set; } = null!;
 
     public static void Init()
@@ -202,7 +202,7 @@ public sealed class FrameGrabber : IDisposable
     }
 }
 
-/// <summary>棚の絵。画面に出た動画の分だけ、裏で1本ずつ作って、しまっておく。</summary>
+/// <summary>一覧の絵。画面に出た動画の分だけ、裏で1本ずつ作って、しまっておく。</summary>
 public static class Thumbs
 {
     static readonly LinkedList<VideoItem> Queue = new();
@@ -306,7 +306,7 @@ public static class Thumbs
         return f();
     }
 
-    /// <summary>再生中の場面を棚の絵にしたいときなどに、作り直した絵を読み直す。</summary>
+    /// <summary>再生中の場面を一覧の絵にしたいときなどに、作り直した絵を読み直す。</summary>
     public static void Reload(VideoItem v) { if (File.Exists(FileOf(v.Id))) Show(v, FileOf(v.Id)); }
 }
 
