@@ -125,7 +125,7 @@ public partial class PlayerView : UserControl
         if (_closed || gen != _gen) return;
         Loading.Visibility = Visibility.Visible;
         LoadingText.Text = "読みこみ中…";
-        _started = _tracksSet = _resumed = false; _unmute = 5;
+        _started = _tracksSet = _resumed = false; _unmute = 5; SpecText.Text = ""; _specAt = default;
         _discResume = 0;
         _pos = at; _dur = _rec.Dur; _seekTo = -1;
         _openedAt = _lastSave = DateTime.UtcNow;
@@ -253,7 +253,7 @@ public partial class PlayerView : UserControl
         ChapBtn.Visibility = _started && (mp.ChapterCount > 1 || mp.TitleCount > 1) ? Visibility.Visible : Visibility.Collapsed;
         if (_started && (DateTime.UtcNow - _openedAt).TotalSeconds > 5) Vlc.PlayedOk();
         if (_started && !_resumed && _discResume > 0) ResumeDisc(mp);
-        if (_started) Unmute(mp);
+        if (_started) { Unmute(mp); DrawSpec(mp); }
         if (!_tracksSet && _started) ApplyTracks();
 
         if (t >= 0)
@@ -302,6 +302,61 @@ public partial class PlayerView : UserControl
         if (_rec.Spu is { } s && s < su.Length && su[s].Id != mp.Spu) mp.SetSpu(su[s].Id);
         if (_rec.SpuDelay != 0) mp.SetSpuDelay((long)(_rec.SpuDelay * 1e6));
         if (_rec.Channel != 0) mp.SetChannel((AudioOutputChannel)_rec.Channel);
+    }
+
+    DateTime _specAt;
+    /// <summary>下に出す、動画の解像度や形式。音声の切りかえや DVD のタイトルで変わるので、1秒ごとに見直す。</summary>
+    void DrawSpec(MediaPlayer mp)
+    {
+        if ((DateTime.UtcNow - _specAt).TotalSeconds < 1) return;
+        _specAt = DateTime.UtcNow;
+        try
+        {
+            var a = new List<string>();
+            var tracks = mp.Media?.Tracks ?? Array.Empty<MediaTrack>();
+            uint w = 0, h = 0;
+            mp.Size(0, ref w, ref h);
+            // DVD はタイトルが変わるたびに後ろへ足されていくので、うしろから見る
+            int vi = Array.FindLastIndex(tracks, t => t.TrackType == TrackType.Video && t.Data.Video.Width == w);
+            if (vi < 0) vi = Array.FindLastIndex(tracks, t => t.TrackType == TrackType.Video);
+            if ((w == 0 || h == 0) && vi >= 0) (w, h) = (tracks[vi].Data.Video.Width, tracks[vi].Data.Video.Height);
+            if (w > 0 && h > 0) a.Add($"{w}×{h}");
+            if (vi >= 0)
+            {
+                var v = tracks[vi].Data.Video;
+                a.Add(Codec(mp, tracks[vi]));
+                if (v.FrameRateNum > 0 && v.FrameRateDen > 0) a.Add($"{Math.Round(v.FrameRateNum / (double)v.FrameRateDen, 2):0.##} fps");
+            }
+            // 番号の付け方が、再生中の音声とファイルの情報とで違うことがあるので、何番目かで合わせる
+            var ids = mp.AudioTrackDescription.Where(d => d.Id != -1).Select(d => d.Id).ToList();
+            var audio = Enumerable.Range(0, tracks.Length).Where(i => tracks[i].TrackType == TrackType.Audio).ToList();
+            int nth = ids.IndexOf(mp.AudioTrack);
+            int at = nth < 0 ? -1 : nth + Math.Max(0, audio.Count - ids.Count);
+            int ai = at >= 0 && at < audio.Count ? audio[at] : -1;
+            if (ai >= 0)
+            {
+                var x = tracks[ai].Data.Audio;
+                string ch = x.Channels switch { 0 => "", 1 => " モノラル", 2 => " ステレオ", 6 => " 5.1ch", 8 => " 7.1ch", var n => $" {n}ch" };
+                a.Add("音声 " + Codec(mp, tracks[ai]) + ch + (x.Rate > 0 ? $" {x.Rate / 1000.0:0.#} kHz" : ""));
+            }
+            SpecText.Text = string.Join(" ・ ", a.Where(t => t != ""));
+        }
+        catch (Exception x) { Store.Log("spec: " + x.Message); _specAt = DateTime.MaxValue; }
+    }
+
+    static string Codec(MediaPlayer mp, MediaTrack t)
+    {
+        var c = new string(BitConverter.GetBytes(t.Codec).Select(b => (char)b).ToArray()).Trim(' ', '\0').ToLowerInvariant();
+        return c switch
+        {
+            "h264" or "avc1" => "H.264", "hevc" or "hvc1" or "hev1" => "H.265", "av01" => "AV1", "vp80" or "vp8" => "VP8", "vp90" or "vp9" => "VP9",
+            "mpgv" or "mp2v" or "mpg2" => "MPEG-2", "mp1v" or "mpg1" => "MPEG-1", "mp4v" or "xvid" or "divx" or "dx50" => "MPEG-4",
+            "wmv1" => "WMV7", "wmv2" => "WMV8", "wmv3" => "WMV9", "wvc1" or "vc-1" => "VC-1",
+            "mp4a" => "AAC", "a52" or "ac-3" => "AC-3", "eac3" or "ec-3" => "E-AC-3", "dts" => "DTS", "mlp" => "MLP", "trhd" => "TrueHD",
+            "mpga" => "MP2", "mp3" => "MP3", "flac" => "FLAC", "opus" => "Opus", "vorb" => "Vorbis", "wma1" or "wma2" or "wma" or "wmap" or "wmal" => "WMA",
+            "lpcm" or "s16l" or "s24l" or "araw" or "bpcm" => "PCM",
+            _ => c.ToUpperInvariant(),
+        };
     }
 
     int _unmute; // Windows 側の消音を外す残り回数
@@ -368,6 +423,7 @@ public partial class PlayerView : UserControl
         double w = Over.ActualWidth, h = Over.ActualHeight;
         double k = Math.Clamp(Math.Min(w / 760, h / 460), 0.5, 1);
         Mid.LayoutTransform = k < 1 ? new ScaleTransform(k, k) : Transform.Identity;
+        SpecText.Visibility = w < 620 ? Visibility.Collapsed : Visibility.Visible;
         LowRow.Visibility = h < 330 ? Visibility.Collapsed : Visibility.Visible;
         TitleText.Visibility = w < 620 ? Visibility.Hidden : Visibility.Visible;
         TopBar.LayoutTransform = w < 620 ? new ScaleTransform(0.85, 0.85) : Transform.Identity;
