@@ -1,0 +1,111 @@
+<UserControl x:Class="MediaPlayerWin.PlayerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vlc="clr-namespace:LibVLCSharp.WPF;assembly=LibVLCSharp.WPF"
+             Background="Black">
+  <vlc:VideoView x:Name="View" Background="Black">
+    <!-- 動画の上に重ねる画面。ほんの少し色を付けて、マウスを受けとれるようにしている -->
+    <Grid x:Name="Over" Background="#01000000" TextElement.Foreground="{StaticResource Text}" TextElement.FontFamily="Yu Gothic UI, Meiryo, Segoe UI" TextElement.FontSize="14" UseLayoutRounding="True" AllowDrop="True">
+      <!-- ボタンをかくしている間の、細い進み具合バー -->
+      <Grid x:Name="MiniBar" Height="4" VerticalAlignment="Bottom" Background="#38FFFFFF" IsHitTestVisible="False" Visibility="Collapsed">
+        <Rectangle x:Name="MiniFill" Fill="{DynamicResource Bar}" HorizontalAlignment="Left" Width="0"/>
+      </Grid>
+
+      <Border x:Name="Loading" Background="#B4000000" CornerRadius="8" Padding="18,9" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,120,0,0" IsHitTestVisible="False">
+        <TextBlock x:Name="LoadingText" Text="読みこみ中…"/>
+      </Border>
+
+      <Grid x:Name="Ctl">
+        <Border VerticalAlignment="Top" Height="110" IsHitTestVisible="False">
+          <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#B8000000"/><GradientStop Color="#00000000" Offset="1"/></LinearGradientBrush></Border.Background>
+        </Border>
+        <Border VerticalAlignment="Bottom" Height="150" IsHitTestVisible="False">
+          <Border.Background><LinearGradientBrush StartPoint="0,1" EndPoint="0,0"><GradientStop Color="#C8000000"/><GradientStop Color="#00000000" Offset="1"/></LinearGradientBrush></Border.Background>
+        </Border>
+
+        <DockPanel x:Name="TopBar" VerticalAlignment="Top" Margin="16,12">
+          <Button Style="{StaticResource Glass}" Content="‹ 一覧" Click="Back_Click"/>
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+            <Button x:Name="TimerBtn" Style="{StaticResource Primary}" Margin="8,0,0,0" Visibility="Collapsed" Click="Timer_Click"/>
+            <Button x:Name="ChapBtn" Style="{StaticResource Glass}" Content="チャプター" Margin="8,0,0,0" Visibility="Collapsed" Click="Chap_Click"/>
+            <Button Style="{StaticResource Glass}" Content="字幕・音声" Margin="8,0,0,0" Click="Sub_Click"/>
+            <Button x:Name="SpeedBtn" Style="{StaticResource Glass}" Content="速さ：1.0" Margin="8,0,0,0" Click="Speed_Click" MouseRightButtonUp="Speed_Reset" ToolTip="右クリックで 1.0 にもどす"/>
+            <Button Style="{StaticResource Glass}" Content="その他" Margin="8,0,0,0" Click="More_Click"/>
+          </StackPanel>
+          <TextBlock x:Name="TitleText" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+
+        <StackPanel x:Name="Mid" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <Button Style="{StaticResource Round}" Width="68" Height="68" Click="Back10_Click" ToolTip="10秒もどる（←）">
+            <Grid><Path Style="{StaticResource Ic}" Data="{StaticResource IcBack}" Fill="White" Width="30" Height="34"/><TextBlock Text="10" FontSize="10" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,8,0,0" VerticalAlignment="Center"/></Grid>
+          </Button>
+          <Button Style="{StaticResource Round}" Width="92" Height="92" Margin="48,0" Click="Play_Click">
+            <Path x:Name="PlayIcon" Style="{StaticResource Ic}" Data="{StaticResource IcPause}" Fill="White" Width="36" Height="36"/>
+          </Button>
+          <Button Style="{StaticResource Round}" Width="68" Height="68" Click="Fwd10_Click" ToolTip="10秒すすむ（→）">
+            <Grid><Path Style="{StaticResource Ic}" Data="{StaticResource IcBack}" Fill="White" Width="30" Height="34" RenderTransformOrigin="0.5,0.5"><Path.RenderTransform><ScaleTransform ScaleX="-1"/></Path.RenderTransform></Path><TextBlock Text="10" FontSize="10" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,8,0,0" VerticalAlignment="Center"/></Grid>
+          </Button>
+        </StackPanel>
+
+        <StackPanel x:Name="BottomBar" VerticalAlignment="Bottom" Margin="18,0,18,10">
+          <TextBlock x:Name="EndInfo" HorizontalAlignment="Right" FontSize="13" Foreground="#E5E7EB"/>
+          <DockPanel>
+            <TextBlock x:Name="TimeNow" Text="0:00" MinWidth="52" TextAlignment="Center" VerticalAlignment="Center"/>
+            <TextBlock x:Name="TimeAll" DockPanel.Dock="Right" Text="0:00" MinWidth="52" TextAlignment="Center" VerticalAlignment="Center"/>
+            <Grid x:Name="Seek" Height="34" Background="#01000000" Cursor="Hand" Margin="8,0">
+              <Rectangle Height="6" RadiusX="3" RadiusY="3" Fill="#52FFFFFF"/>
+              <Rectangle x:Name="SeekFill" Height="6" RadiusX="3" RadiusY="3" Fill="{DynamicResource Bar}" HorizontalAlignment="Left" Width="0"/>
+              <Canvas x:Name="Marks" IsHitTestVisible="False"/>
+              <Canvas IsHitTestVisible="False"><Ellipse x:Name="Knob" Width="18" Height="18" Fill="{DynamicResource Bar}" Canvas.Top="8" Canvas.Left="-9"/></Canvas>
+            </Grid>
+          </DockPanel>
+          <DockPanel x:Name="LowRow">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+              <Button Style="{StaticResource Flat}" Click="Full_Click" ToolTip="全画面（F か、画面をダブルクリック）"><Path Style="{StaticResource Ic}" Data="{StaticResource IcFull}" Width="20" Height="20"/></Button>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal">
+              <Button x:Name="PrevBtn" Style="{StaticResource Flat}" Click="Prev_Click"><Path Style="{StaticResource Ic}" Data="{StaticResource IcPrev}"/></Button>
+              <Button x:Name="NextBtn" Style="{StaticResource Flat}" Click="Next_Click" Margin="0,0,10,0"><Path Style="{StaticResource Ic}" Data="{StaticResource IcNext}"/></Button>
+              <Button Style="{StaticResource Flat}" Click="Mute_Click" ToolTip="音を消す（M）"><Path x:Name="VolIcon" Style="{StaticResource Ic}" Data="{StaticResource IcVol}" Width="22" Height="22"/></Button>
+              <Grid x:Name="VolBar" Width="120" Height="34" Background="#01000000" Cursor="Hand" Margin="4,0,8,0">
+                <Rectangle Height="5" RadiusX="2.5" RadiusY="2.5" Fill="#52FFFFFF"/>
+                <Rectangle x:Name="VolFill" Height="5" RadiusX="2.5" RadiusY="2.5" Fill="White" HorizontalAlignment="Left" Width="0"/>
+              </Grid>
+              <TextBlock x:Name="VolText" VerticalAlignment="Center" FontSize="13" Width="44"/>
+            </StackPanel>
+          </DockPanel>
+        </StackPanel>
+
+        <!-- シークバーの上の小さな絵 -->
+        <Canvas IsHitTestVisible="False">
+          <Border x:Name="Prev" Background="Black" BorderBrush="White" BorderThickness="2" CornerRadius="8" Visibility="Collapsed">
+            <StackPanel>
+              <Image x:Name="PrevImg" Width="220" Height="124" Stretch="Uniform"/>
+              <TextBlock x:Name="PrevTime" HorizontalAlignment="Center" Margin="10,1,10,3"/>
+            </StackPanel>
+          </Border>
+        </Canvas>
+      </Grid>
+
+      <Border x:Name="Mark" Background="#A6000000" CornerRadius="22" Padding="20,11" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="20,150,20,0" Visibility="Collapsed" IsHitTestVisible="False">
+        <TextBlock x:Name="MarkText" FontSize="17" TextAlignment="Center" TextWrapping="Wrap" Foreground="White"/>
+      </Border>
+
+      <Border x:Name="Panel" Background="#F2111827" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Width="340" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,62,16,120" Visibility="Collapsed">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,4,0,4">
+          <StackPanel x:Name="PanelBody" Margin="12,8,4,4"/>
+        </ScrollViewer>
+      </Border>
+
+      <Border x:Name="Help" Background="#99000000" Visibility="Collapsed">
+        <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="12" Padding="20,16" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="560">
+          <StackPanel>
+            <TextBlock Text="操作の説明" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,10"/>
+            <Grid x:Name="HelpGrid"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions></Grid>
+            <Button Style="{StaticResource Primary}" Content="わかりました" Margin="0,14,0,0" Click="HelpClose_Click"/>
+          </StackPanel>
+        </Border>
+      </Border>
+    </Grid>
+  </vlc:VideoView>
+</UserControl>

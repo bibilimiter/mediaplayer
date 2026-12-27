@@ -1,0 +1,9 @@
+﻿MediaPlayer Windows版は GNU General Public License バージョン2 以降（GPL-2.0-or-later）で配布します。
+全文は GPL-2.0.txt にあります。
+
+使っている部品
+・VLC / libvlc 3.0（VideoLAN）　GPL-2.0-or-later　ソース：https://code.videolan.org/videolan/vlc
+・LibVLCSharp（VideoLAN）　LGPL-2.1-or-later　ソース：https://code.videolan.org/videolan/LibVLCSharp
+・.NET / WPF（Microsoft）　MIT　ソース：https://github.com/dotnet
+
+このアプリのソース：https://github.com/bibilimiter/mediaplayer （windows フォルダ）
