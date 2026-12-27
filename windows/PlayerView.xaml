@@ -63,7 +63,7 @@
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
               <Button Style="{StaticResource Flat}" Click="Full_Click" ToolTip="全画面（F か、画面をダブルクリック）"><Path Style="{StaticResource Ic}" Data="{StaticResource IcFull}" Width="20" Height="20"/></Button>
             </StackPanel>
-            <StackPanel Orientation="Horizontal">
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
               <Button x:Name="PrevBtn" Style="{StaticResource Flat}" Click="Prev_Click"><Path Style="{StaticResource Ic}" Data="{StaticResource IcPrev}"/></Button>
               <Button x:Name="NextBtn" Style="{StaticResource Flat}" Click="Next_Click" Margin="0,0,10,0"><Path Style="{StaticResource Ic}" Data="{StaticResource IcNext}"/></Button>
               <Button Style="{StaticResource Flat}" Click="Mute_Click" ToolTip="音を消す（M）"><Path x:Name="VolIcon" Style="{StaticResource Ic}" Data="{StaticResource IcVol}" Width="22" Height="22"/></Button>
@@ -73,6 +73,7 @@
               </Grid>
               <TextBlock x:Name="VolText" VerticalAlignment="Center" FontSize="13" Width="44"/>
             </StackPanel>
+            <TextBlock x:Name="SpecText" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="13" Foreground="#E5E7EB" Margin="12,0" TextTrimming="CharacterEllipsis"/>
           </DockPanel>
         </StackPanel>
 
