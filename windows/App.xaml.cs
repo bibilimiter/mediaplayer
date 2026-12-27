@@ -28,7 +28,7 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += (_, x) => { Store.Log(x.Exception.ToString()); x.SetObserved(); };
 
         Store.Load();
-        SetBar(Store.S.BarColor);
+        Look.Apply(Store.S.Look);
         try { Vlc.Init(); }
         catch (Exception x)
         {
@@ -40,13 +40,14 @@ public partial class App : Application
         var w = new MainWindow();
         MainWindow = w;
         w.Show();
-        if (Vlc.CrashedLastTime()) w.ShowToast("前に再生中に止まったので、グラフィックボードを使わない再生に切りかえました。\n再生画面の「その他」でもどせます。", 10);
+        if (Vlc.CrashedLastTime()) w.ShowToast("前に再生中に止まったので、グラフィックボードを使わない再生に切りかえました。\n再生画面の歯車（設定）でもどせます。", 10);
         if (e.Args.Length > 0) w.OpenPaths(e.Args);
     }
 
     /// <summary>シークバーの色を変える（開いている画面にもすぐ出る）。</summary>
     public static void SetBar(string color)
     {
+        if (color == "") { Current.Resources["Bar"] = Look.Now.R[Look.Now.Tiles ? "PriBg" : "Accent"]; return; } // 見た目に合わせる
         try { Current.Resources["Bar"] = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(color)); }
         catch (FormatException) { }
     }

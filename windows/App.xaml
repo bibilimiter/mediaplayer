@@ -1,19 +1,10 @@
 <Application x:Class="MediaPlayerWin.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:l="clr-namespace:MediaPlayerWin"
              ShutdownMode="OnMainWindowClose">
   <Application.Resources>
     <!-- 色は今のブラウザ版（style.css）と同じ -->
-    <SolidColorBrush x:Key="Bg" Color="#111827"/>
-    <SolidColorBrush x:Key="Panel" Color="#1F2937"/>
-    <SolidColorBrush x:Key="Line" Color="#374151"/>
-    <SolidColorBrush x:Key="Hover" Color="#4B5563"/>
-    <SolidColorBrush x:Key="Text" Color="#F3F4F6"/>
-    <SolidColorBrush x:Key="Sub" Color="#9CA3AF"/>
-    <SolidColorBrush x:Key="Accent" Color="#3B82F6"/>
     <SolidColorBrush x:Key="Bar" Color="White"/><!-- シークバーの色。設定で変わる（App.SetBar） -->
-    <SolidColorBrush x:Key="AccentDark" Color="#2563EB"/>
-    <SolidColorBrush x:Key="Field" Color="#0B1220"/>
 
     <Geometry x:Key="IcPlay">M8,5 L8,19 L19,12 Z</Geometry>
     <Geometry x:Key="IcPause">M6,5 L10,5 L10,19 L6,19 Z M14,5 L18,5 L18,19 L14,19 Z</Geometry>
@@ -34,9 +25,10 @@
     </Style>
 
     <Style x:Key="Btn" TargetType="Button">
-      <Setter Property="Background" Value="{StaticResource Line}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Hover}"/>
-      <Setter Property="Foreground" Value="{StaticResource Text}"/>
+      <Setter Property="l:Ui.Radius" Value="{DynamicResource RBtn}"/>
+      <Setter Property="Background" Value="{DynamicResource BtnBg}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource BtnLine}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
       <Setter Property="FontSize" Value="14"/>
       <Setter Property="Padding" Value="13,8"/>
       <Setter Property="MinHeight" Value="38"/>
@@ -46,41 +38,64 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
+            <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="{TemplateBinding l:Ui.Radius}" Padding="{TemplateBinding Padding}">
               <Grid>
                 <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
               </Grid>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#9CA3AF"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource BtnHi}"/></Trigger>
               <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.75"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.35"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
       </Setter>
+      <Style.Triggers>
+        <Trigger Property="l:Ui.On" Value="True"><Setter Property="Background" Value="{DynamicResource ActBg}"/><Setter Property="Foreground" Value="{DynamicResource ActFg}"/></Trigger>
+      </Style.Triggers>
     </Style>
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource Btn}">
-      <Setter Property="Background" Value="{StaticResource Accent}"/><Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
-      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="Background" Value="{DynamicResource PriBg}"/><Setter Property="BorderBrush" Value="{DynamicResource PriLine}"/>
+      <Setter Property="Foreground" Value="{DynamicResource PriFg}"/>
     </Style>
     <Style x:Key="Glass" TargetType="Button" BasedOn="{StaticResource Btn}">
-      <Setter Property="Background" Value="#A0141418"/><Setter Property="BorderBrush" Value="#40FFFFFF"/>
+      <Setter Property="Background" Value="{DynamicResource GlassBg}"/><Setter Property="BorderBrush" Value="{DynamicResource GlassLine}"/><Setter Property="l:Ui.Radius" Value="{DynamicResource RGlass}"/><Setter Property="Padding" Value="14,8"/>
     </Style>
     <Style x:Key="Flat" TargetType="Button" BasedOn="{StaticResource Btn}">
       <Setter Property="Background" Value="#01000000"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Padding" Value="8,4"/>
     </Style>
+    <!-- 設定（歯車）などの中の1行 -->
+    <Style x:Key="Item" TargetType="Button" BasedOn="{StaticResource Btn}">
+      <Setter Property="Background" Value="#01000000"/><Setter Property="Padding" Value="12,0"/><Setter Property="MinHeight" Value="42"/>
+      <Setter Property="l:Ui.Radius" Value="{DynamicResource RItem}"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding l:Ui.Radius}">
+              <Border x:Name="h" CornerRadius="{TemplateBinding l:Ui.Radius}" Padding="{TemplateBinding Padding}"><ContentPresenter VerticalAlignment="Center"/></Border>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="h" Property="Background" Value="{DynamicResource ItemHi}"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.75"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="Round" TargetType="Button">
+      <Setter Property="Background" Value="{DynamicResource RoundBg}"/><Setter Property="BorderBrush" Value="{DynamicResource RoundLine}"/><Setter Property="BorderThickness" Value="1"/>
       <Setter Property="Focusable" Value="False"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="White"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
             <Grid>
-              <Ellipse x:Name="e" Fill="#8C000000"/>
+              <Ellipse x:Name="e" Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="{Binding BorderThickness.Left, RelativeSource={RelativeSource TemplatedParent}}"/>
+              <Ellipse x:Name="o" Fill="#01000000"/>
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Grid>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="e" Property="Fill" Value="#C0000000"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="o" Property="Fill" Value="#28FFFFFF"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -99,7 +114,7 @@
                 <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/></Track.IncreaseRepeatButton>
                 <Track.Thumb>
                   <Thumb MinHeight="36">
-                    <Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="#4B5563" CornerRadius="4" Margin="2,0"/></ControlTemplate></Thumb.Template>
+                    <Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="{DynamicResource Hover}" CornerRadius="4" Margin="2,0"/></ControlTemplate></Thumb.Template>
                   </Thumb>
                 </Track.Thumb>
               </Track>
@@ -110,17 +125,17 @@
     </Style>
 
     <Style TargetType="ToolTip">
-      <Setter Property="Background" Value="{StaticResource Panel}"/><Setter Property="Foreground" Value="{StaticResource Text}"/>
-      <Setter Property="BorderBrush" Value="{StaticResource Hover}"/><Setter Property="Padding" Value="8,5"/>
+      <Setter Property="Background" Value="{DynamicResource Panel}"/><Setter Property="Foreground" Value="{DynamicResource Text}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Hover}"/><Setter Property="Padding" Value="8,5"/>
       <Setter Property="FontFamily" Value="Yu Gothic UI, Meiryo, Segoe UI"/>
     </Style>
     <Style TargetType="ContextMenu">
-      <Setter Property="Foreground" Value="{StaticResource Text}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
       <Setter Property="FontSize" Value="14"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ContextMenu">
-            <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Hover}" BorderThickness="1" CornerRadius="8" Padding="4">
+            <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Hover}" BorderThickness="1" CornerRadius="8" Padding="4">
               <StackPanel IsItemsHost="True"/>
             </Border>
           </ControlTemplate>
@@ -128,7 +143,7 @@
       </Setter>
     </Style>
     <Style TargetType="MenuItem">
-      <Setter Property="Foreground" Value="{StaticResource Text}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Text}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="MenuItem">
@@ -139,7 +154,7 @@
               </StackPanel>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="{StaticResource Line}"/></Trigger>
+              <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Line}"/></Trigger>
               <Trigger Property="IsChecked" Value="True"><Setter TargetName="c" Property="Visibility" Value="Visible"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>

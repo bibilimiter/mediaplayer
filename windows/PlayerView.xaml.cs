@@ -46,6 +46,7 @@ public partial class PlayerView : UserControl
     {
         InitializeComponent();
         _win = w;
+        ApplyLook();
         _tick.Tick += (_, _) => Tick();
         _hide.Tick += (_, _) => HideCtl();
         _flash.Tick += (_, _) => { _flash.Stop(); Mark.Visibility = Visibility.Collapsed; };
@@ -265,8 +266,9 @@ public partial class PlayerView : UserControl
         }
         if (!_drag) DrawPos();
         bool playing = mp.State is VLCState.Playing or VLCState.Buffering or VLCState.Opening;
-        PlayIcon.Data = Geo(playing ? "IcPause" : "IcPlay");
-        PlayIcon.Margin = new Thickness(playing ? 0 : 7, 0, 0, 0);
+        PlayIcon.Data = PlayIcon2.Data = Geo(playing ? "IcPause" : "IcPlay");
+        PlayIcon.Margin = new Thickness(playing ? 0 : 6, 0, 0, 0);
+        PlayIcon2.Margin = new Thickness(playing ? 0 : 3, 0, 0, 0);
         KeepAwake(playing);
         if (playing && (DateTime.UtcNow - _lastSave).TotalSeconds > 5) { _lastSave = DateTime.UtcNow; SavePos(); }
 
@@ -417,14 +419,40 @@ public partial class PlayerView : UserControl
         }
     }
 
+    void MidVis() => Mid.Visibility = _menu || Look.Now.LowPlay && LowRow.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>見た目ごとにちがう並べ方を当てる。色と丸みは Resources が受け持つ。</summary>
+    public void ApplyLook()
+    {
+        var k = Look.Now;
+        LowCore.Visibility = k.LowPlay ? Visibility.Visible : Visibility.Collapsed;
+        ShadeLow.Visibility = k.LowPlay ? Visibility.Collapsed : Visibility.Visible;
+        BottomBar.Padding = k.DockPad; BottomBar.MaxWidth = k.DockMax;
+        BottomBar.BorderThickness = k.LowPlay ? new Thickness(0, 1, 0, 0) : new Thickness(k.Grouped ? 1 : 0);
+        PanelTitle.Visibility = PanelLine.Visibility = k.Drawer ? Visibility.Visible : Visibility.Collapsed;
+        PanelBody.Margin = k.Drawer ? new Thickness(22, 8, 14, 10) : new Thickness(12, 8, 4, 4);
+        Panel.VerticalAlignment = k.Drawer ? VerticalAlignment.Stretch : VerticalAlignment.Top;
+        Panel.BorderThickness = k.Drawer ? new Thickness(1, 0, 0, 0) : new Thickness(1);
+        Panel.Margin = k.Drawer ? new Thickness(0) : new Thickness(0, 66, 20, 112);
+        Fit();
+    }
+
     /// <summary>窓が小さいときは、ボタンを減らして重ならないようにする。</summary>
     void Fit()
     {
         double w = Over.ActualWidth, h = Over.ActualHeight;
         double k = Math.Clamp(Math.Min(w / 760, h / 460), 0.5, 1);
         Mid.LayoutTransform = k < 1 ? new ScaleTransform(k, k) : Transform.Identity;
-        SpecText.Visibility = w < 620 ? Visibility.Collapsed : Visibility.Visible;
+        var look = Look.Now;
+        double side = look.Drawer && Panel.Visibility == Visibility.Visible && w > 900 ? look.MenuW : 0; // 右はしの一覧に、下のバーがかくれないように
+        Panel.Width = Math.Min(look.MenuW, Math.Max(240, w - 24));
+        var d = look.Dock;
+        BottomBar.Margin = new Thickness(w < 1000 ? Math.Min(d.Left, 16) : d.Left, 0, (w < 1000 ? Math.Min(d.Right, 16) : d.Right) + side, d.Bottom);
+        Mid.Margin = new Thickness(0, 0, side, 0);
+        TopRight.Visibility = side > 0 ? Visibility.Hidden : Visibility.Visible;
+        SpecText.Visibility = w - side < 700 ? Visibility.Collapsed : Visibility.Visible;
         LowRow.Visibility = h < 330 ? Visibility.Collapsed : Visibility.Visible;
+        MidVis(); // 小さい窓では下の再生ボタンがなくなるので、真ん中に出す
         TitleText.Visibility = w < 620 ? Visibility.Hidden : Visibility.Visible;
         TopBar.LayoutTransform = w < 620 ? new ScaleTransform(0.85, 0.85) : Transform.Identity;
         Mark.Margin = new Thickness(20, h < 400 ? 50 : 150, 20, 0);
@@ -465,7 +493,7 @@ public partial class PlayerView : UserControl
         bool m = InMenu();
         if (m == _menu) return;
         _menu = m;
-        Mid.Visibility = m ? Visibility.Collapsed : Visibility.Visible;
+        MidVis();
         if (m) { HideCtl(true); Flash("マウスか、矢印キーと Enter で選べます", 3); }
     }
 
@@ -578,7 +606,7 @@ public partial class PlayerView : UserControl
         VolText.Text = _muted ? "消音" : v + "%";
         VolFill.Width = VolBar.Width * Math.Min(1.0, v / (double)VolMax);
         VolFill.Fill = v > 100 ? new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)) : Brushes.White;
-        VolIcon.Data = Geo(v == 0 ? "IcMute" : "IcVol");
+        VolIcon.Kind = v == 0 ? "mute" : "vol";
     }
     void Mute() { _muted = !_muted; ApplyAudio(); VolLabel(); Flash(_muted ? "音を消しました" : "音を出しました", 0.9); }
 
@@ -590,7 +618,7 @@ public partial class PlayerView : UserControl
         SpeedLabel();
         Flash($"速さ {v:0.0}", 0.9);
     }
-    void SpeedLabel() => SpeedBtn.Content = $"速さ：{_rec.Speed:0.0}";
+    void SpeedLabel() => SpeedText.Text = $"{_rec.Speed:0.0}";
 
     void Step(int d)
     {
@@ -668,7 +696,7 @@ public partial class PlayerView : UserControl
 
     // ---------------------------------------------------------------- 右上の一覧
 
-    void ClosePanel() { Panel.Visibility = Visibility.Collapsed; _panel = ""; ShowCtl(); }
+    void ClosePanel() { Panel.Visibility = Visibility.Collapsed; _panel = ""; PanelState(); ShowCtl(); }
     void TogglePanel(string name, Action build)
     {
         if (_panel == name) { ClosePanel(); return; }
@@ -679,9 +707,79 @@ public partial class PlayerView : UserControl
         _panel = name;
         PanelBody.Children.Clear();
         Panel.Visibility = Visibility.Visible;
+        PanelTitle.Text = name switch { "sub" => "字幕・音声", "speed" => "再生の速さ", "chap" => "チャプター", "bar" => "シークバーの色", "look" => "見た目", "mark" => "しおり", "timer" => "スリープタイマー", _ => "設定" };
+        PanelState();
         ShowCtl();
     }
-    void Head(string t) => PanelBody.Children.Add(new TextBlock { Text = t, Foreground = Br("Sub"), Margin = new Thickness(0, 4, 8, 8), TextWrapping = TextWrapping.Wrap });
+    void PanelState()
+    {
+        Ui.SetOn(SubBtn, _panel == "sub"); Ui.SetOn(SpeedBtn, _panel == "speed"); Ui.SetOn(ChapBtn, _panel == "chap");
+        Ui.SetOn(MoreBtn, _panel is "more" or "bar" or "look" or "mark" or "timer");
+        Fit();
+    }
+
+    /// <summary>1行の項目。右の印は、bool＝スイッチ、string＝いまの値、Brush＝色の丸、char＝キー。</summary>
+    record Item(string Icon, string Text, Action Act, object? Right = null);
+
+    void Section(string title, params Item[] items)
+    {
+        var k = Look.Now;
+        if (k.Ruled && PanelBody.Children.Count > 0) PanelBody.Children.Add(new Border { Height = 1, Background = Br("MenuLine"), Margin = new Thickness(-6, 6, 2, 2) });
+        if (!k.Grouped) PanelBody.Children.Add(new TextBlock { Text = title, Foreground = Br("HeadFg"), FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new Thickness(k.Tiles ? 2 : 12, k.Drawer ? 14 : 6, 8, 5) });
+        if (k.Tiles)
+        {
+            var g = new Grid { Margin = new Thickness(0, 0, 8, 4) };
+            g.ColumnDefinitions.Add(new ColumnDefinition()); g.ColumnDefinitions.Add(new ColumnDefinition());
+            for (int i = 0; i < items.Length; i++)
+            {
+                if (i % 2 == 0) g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                bool wide = i == items.Length - 1 && i % 2 == 0;
+                var b = ItemBtn(items[i], true, wide);
+                b.Margin = new Thickness(i % 2 == 0 ? 0 : 3.5, 0, i % 2 == 0 && !wide ? 3.5 : 0, 7);
+                b.MinHeight = wide ? 44 : 60;
+                Grid.SetRow(b, i / 2); Grid.SetColumn(b, i % 2); if (wide) Grid.SetColumnSpan(b, 2);
+                g.Children.Add(b);
+            }
+            PanelBody.Children.Add(g);
+            return;
+        }
+        var p = new StackPanel();
+        for (int i = 0; i < items.Length; i++)
+        {
+            if (k.Grouped && i > 0) p.Children.Add(new Border { Height = 1, Background = Br("MenuLine"), Opacity = 0.5 });
+            var b = ItemBtn(items[i], false);
+            if (k.Grouped) Ui.SetRadius(b, new CornerRadius(i == 0 ? 16 : 0, i == 0 ? 16 : 0, i == items.Length - 1 ? 16 : 0, i == items.Length - 1 ? 16 : 0));
+            p.Children.Add(b);
+        }
+        PanelBody.Children.Add(new Border { Child = p, Background = Br("GrpBg"), CornerRadius = (CornerRadius)FindResource("RGrp"), Margin = new Thickness(0, 0, 8, k.Grouped ? 9 : 0) });
+    }
+
+    Button ItemBtn(Item it, bool tile, bool wide = false)
+    {
+        var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
+        TextBlock T(string t) => new() { Text = t, Foreground = Br("Sub"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+        if (it.Right is bool on) right.Children.Add(new SwitchMark(on));
+        else if (it.Right is char c) right.Children.Add(new Border { BorderBrush = Br("Sub"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Padding = new Thickness(6, 0, 6, 1), Child = T(c.ToString()) });
+        else
+        {
+            if (it.Right is Brush b) right.Children.Add(new Ellipse { Width = 16, Height = 16, Fill = b, Stroke = Br("Sub"), StrokeThickness = 1 });
+            if (it.Right is string s) right.Children.Add(T(s));
+            right.Children.Add(new LineIcon { Kind = "right", Size = 14, Foreground = Br("Sub"), Margin = new Thickness(6, 0, 0, 0) });
+        }
+        var icon = new LineIcon { Kind = it.Icon, Margin = new Thickness(0, 0, tile ? 9 : 13, 0) };
+        if (tile || Look.Now.Drawer) icon.Foreground = Br("Accent");
+        var text = new TextBlock { Text = it.Text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, FontSize = tile ? 13 : 14 };
+        var d = new DockPanel();
+        DockPanel.SetDock(icon, Dock.Left);
+        DockPanel.SetDock(right, tile && !wide && it.Text.Length > 6 ? Dock.Bottom : Dock.Right);
+        d.Children.Add(icon); d.Children.Add(right); d.Children.Add(text);
+        var r = new Button { Style = (Style)FindResource("Item"), Content = d };
+        if (tile) { r.Background = Br("GrpBg"); r.Padding = new Thickness(11, 7, 9, 7); }
+        r.Click += (_, e) => { e.Handled = true; it.Act(); };
+        return r;
+    }
+
+    void Head(string t) => PanelBody.Children.Add(new TextBlock { Text = t, Foreground = Br("HeadFg"), FontSize = 13, Margin = new Thickness(0, 4, 8, 8), TextWrapping = TextWrapping.Wrap });
     Button Btn(string t, Action a, bool on = false)
     {
         var b = new Button
@@ -770,14 +868,13 @@ public partial class PlayerView : UserControl
         {
             _rec.Channel = x.Item2; Store.Save(); _mp?.SetChannel((AudioOutputChannel)(x.Item2 == 0 ? 1 : x.Item2)); SubPanel();
         }), _rec.Channel == x.Item2)).ToArray());
-        Head("音の聞こえ方");
-        Row("小さな音を聞きやすく：" + (Store.S.Comp ? "オン" : "オフ"), () => { Store.S.Comp = !Store.S.Comp; Store.Save(); if (_mp != null) Vlc.Compressor(_mp, Store.S.Comp); SubPanel(); }, Store.S.Comp);
-        Row("音量ブースト（200% まで上げられる）：" + (Store.S.Boost ? "オン" : "オフ"), () =>
+        Section("音", new("sound", "小さな音を聞きやすく", () => { Store.S.Comp = !Store.S.Comp; Store.Save(); if (_mp != null) Vlc.Compressor(_mp, Store.S.Comp); SubPanel(); }, Store.S.Comp),
+            new("boost", "音量を 200% まで上げられるように", () =>
         {
             Store.S.Boost = !Store.S.Boost;
             if (!Store.S.Boost && Store.S.Volume > 100) Store.S.Volume = 100;
             Store.Save(); ApplyAudio(); VolLabel(); SubPanel();
-        }, Store.S.Boost);
+        }, Store.S.Boost));
     }
 
     void Later(Action a)
@@ -864,23 +961,27 @@ public partial class PlayerView : UserControl
     void MorePanel()
     {
         Begin("more");
-        Head("その他");
-        Row("しおり", MarkPanel);
-        Row("スリープタイマー", TimerPanel);
-        Row("全画面：" + (_win.Full ? "オン" : "オフ"), () => { ClosePanel(); _win.SetFull(!_win.Full); });
-        Row("小さい窓で見る（いつも手前に出す）：" + (_win.Mini ? "オン" : "オフ"), () => { ClosePanel(); _win.SetMini(!_win.Mini); });
-        Row("終わったら次の動画を続けて再生：" + (Store.S.AutoNext ? "オン" : "オフ"), () => { Store.S.AutoNext = !Store.S.AutoNext; Store.Save(); MorePanel(); });
-        Row("下の進み具合バー：" + (Store.S.MiniBar ? "オン" : "オフ"), () => { Store.S.MiniBar = !Store.S.MiniBar; Store.Save(); MorePanel(); });
-        Row("シークバーの色", BarPanel);
-        Row("いまの場面を画像でしまう", () => { ClosePanel(); Shot(); });
-        Row("グラフィックボードで軽く再生：" + (Vlc.Software ? "オフ" : "オン"), () =>
-        {
-            Store.S.Software = !Store.S.Software; Store.Save();
-            bool paused = _mp?.State == VLCState.Paused;
-            ClosePanel(); SavePos();
-            _ = Start(_pos, paused);
-        });
-        Row("操作の説明", () => { ClosePanel(); Help.Visibility = Visibility.Visible; });
+        var S = Store.S;
+        Section("場面",
+            new("mark", "しおり", MarkPanel, _rec.Marks.Count > 0 ? _rec.Marks.Count + "個" : null),
+            new("shot", "いまの場面を画像でしまう", () => { ClosePanel(); Shot(); }, 'C'),
+            new("clock", "スリープタイマー", TimerPanel, _sleepEnd ? "この動画の終わり" : _sleepAt != default ? "あと " + Fmt.Left((_sleepAt - DateTime.Now).TotalSeconds) : "なし"));
+        Section("画面",
+            new("full", "全画面", () => { ClosePanel(); _win.SetFull(!_win.Full); }, _win.Full),
+            new("mini", "小さい窓で見る", () => { ClosePanel(); _win.SetMini(!_win.Mini); }, _win.Mini),
+            new("bar", "下の進み具合バー", () => { S.MiniBar = !S.MiniBar; Store.Save(); MorePanel(); }, S.MiniBar),
+            new("color", "シークバーの色", BarPanel, Br("Bar")),
+            new("look", "見た目", LookPanel, Look.Now.Name));
+        Section("再生",
+            new("next", "次の動画を続けて再生", () => { S.AutoNext = !S.AutoNext; Store.Save(); MorePanel(); }, S.AutoNext),
+            new("chip", "グラフィックボードで軽く再生", () =>
+            {
+                S.Software = !S.Software; Store.Save();
+                bool paused = _mp?.State == VLCState.Paused;
+                ClosePanel(); SavePos();
+                _ = Start(_pos, paused);
+            }, !Vlc.Software),
+            new("help", "操作の説明", () => { ClosePanel(); Help.Visibility = Visibility.Visible; }));
     }
 
     static readonly (string Name, string Color)[] BarColors =
@@ -888,10 +989,34 @@ public partial class PlayerView : UserControl
         ("白", "#FFFFFF"), ("赤", "#EF4444"), ("オレンジ", "#F97316"), ("黄", "#FACC15"), ("黄緑", "#A3E635"), ("緑", "#22C55E"),
         ("水色", "#22D3EE"), ("青", "#3B82F6"), ("紫", "#A855F7"), ("ピンク", "#F472B6"), ("金", "#D4AF37"), ("灰", "#9CA3AF"),
     };
+    void LookPanel()
+    {
+        Begin("look");
+        Head("押すと、すぐ変わります。フォルダの画面も変わります。");
+        foreach (var k in Look.All)
+        {
+            var b = Btn("", () => { _win.SetLook(k.Key); LookPanel(); }, k == Look.Now);
+            b.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            var p = new DockPanel();
+            var sw = new Border { Width = 58, Height = 34, CornerRadius = new CornerRadius(6), Background = (Brush)k.R["Bg"], BorderBrush = (Brush)k.R["Hover"], BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 12, 0),
+                Child = new Border { Height = 5, Margin = new Thickness(9, 0, 9, 0), CornerRadius = new CornerRadius(2.5), Background = (Brush)k.R[k.Tiles ? "PriBg" : "Accent"] } };
+            DockPanel.SetDock(sw, Dock.Left);
+            p.Children.Add(sw);
+            var t = new StackPanel();
+            t.Children.Add(new TextBlock { Text = k.Name, FontWeight = FontWeights.SemiBold });
+            t.Children.Add(new TextBlock { Text = k.Note, FontSize = 12, Opacity = 0.75 });
+            p.Children.Add(t);
+            b.Content = p;
+            PanelBody.Children.Add(b);
+        }
+        Row("‹ 設定にもどる", MorePanel);
+    }
+
     void BarPanel()
     {
         Begin("bar");
-        Head("シークバーの色（押すと、すぐ変わります）");
+        Head("押すと、すぐ変わります。");
+        Row("見た目に合わせる", () => { Store.S.BarColor = ""; Store.Save(); App.SetBar(""); BarPanel(); }, Store.S.BarColor == "");
         GridOf(3, BarColors.Select(c => (c.Name, (Action)(() => { Store.S.BarColor = c.Color; Store.Save(); App.SetBar(c.Color); BarPanel(); }), Store.S.BarColor == c.Color)).ToArray());
         // 名前だけでは分かりにくいので、色の見本を付ける
         var g = (System.Windows.Controls.Primitives.UniformGrid)PanelBody.Children[^1];
@@ -905,7 +1030,7 @@ public partial class PlayerView : UserControl
             p.Children.Add(t);
             b.Content = p;
         }
-        Row("‹ その他にもどる", MorePanel);
+        Row("‹ 設定にもどる", MorePanel);
     }
 
     void AddMark()

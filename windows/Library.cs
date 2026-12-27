@@ -38,6 +38,8 @@ public abstract class Card : INotifyPropertyChanged
     public virtual string Tag => "";
     public virtual double Ratio => 0;
     public virtual bool IsFolder => false;
+    public virtual string ListInfo => "";
+    public Visibility ListInfoVis => ListInfo == "" ? Visibility.Collapsed : Visibility.Visible;
     public Visibility FolderVis => IsFolder ? Visibility.Visible : Visibility.Collapsed;
     public Visibility FilmVis => IsFolder ? Visibility.Collapsed : Visibility.Visible;
     public Visibility LenVis => LenText == "" ? Visibility.Collapsed : Visibility.Visible;
@@ -83,7 +85,7 @@ public class VideoItem : Card
         }
     }
     public string ContInfo => Rec is { Dur: > 0 } r ? "あと " + Fmt.Time(Math.Max(0, r.Dur - r.Pos)) : "";
-    public string ListInfo
+    public override string ListInfo
     {
         get
         {
@@ -109,7 +111,7 @@ public class VideoItem : Card
             return _thumb;
         }
     }
-    public void SetThumb(ImageSource? img) { _thumb = img; Changed(nameof(Thumb), nameof(LenText), nameof(LenVis), nameof(ListInfo)); }
+    public void SetThumb(ImageSource? img) { _thumb = img; Changed(nameof(Thumb), nameof(LenText), nameof(LenVis), nameof(ListInfo), nameof(ListInfoVis)); }
     public void Refresh() => Changed("");
 }
 
@@ -121,18 +123,18 @@ public class FolderItem(string path) : Card
     public override string Name => System.IO.Path.GetFileName(path);
     public override bool IsFolder => true;
     public override string Info => "フォルダ";
-    public string ListInfo => "";
     public override string Side1 => "フォルダ";
     public override string Side2 => MTime.Year > 1700 ? Fmt.Date(MTime) : "";
     public override ImageSource? Thumb => null;
 }
 
 /// <summary>左の一覧に出す場所。</summary>
-public class Place(string name, string path, bool mine = false) : INotifyPropertyChanged
+public class Place(string name, string path, string icon, bool mine = false) : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
     public string Name => name;
     public string Path => path;
+    public string Icon => icon;
     public bool Mine => mine;
     public string? Tip => path.StartsWith('*') ? null : path;
     bool _on;

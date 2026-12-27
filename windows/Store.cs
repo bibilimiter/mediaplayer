@@ -38,7 +38,8 @@ public class Settings
     public bool Comp { get; set; }
     public int SubScale { get; set; } = 100;
     public bool MiniBar { get; set; } = true;
-    public string BarColor { get; set; } = "#FFFFFF"; // シークバーの色
+    public string BarColor { get; set; } = "";       // シークバーの色（空なら見た目に合わせる）
+    public string Look { get; set; } = "float";      // 見た目（Look.cs）
     public bool AutoNext { get; set; }
     public bool Software { get; set; }
     public bool HelpShown { get; set; }
