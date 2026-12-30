@@ -1,0 +1,12 @@
+MediaPlayer Android版は GNU General Public License バージョン2 以降（GPL-2.0-or-later）で配布します。
+全文は GPL-2.0.txt にあります。
+
+使っている部品
+・VLC / libvlc 3.0・libvlcjni（VideoLAN）　ソース：https://code.videolan.org/videolan/vlc ・ https://code.videolan.org/videolan/libvlcjni
+・JNA　LGPL-2.1-or-later / Apache-2.0　ソース：https://github.com/java-native-access/jna
+・AndroidX（Google）　Apache-2.0
+
+このアプリのソース：https://github.com/bibilimiter/mediaplayer （android フォルダ）
+
+字幕の文字（subtitle-jp.otf）
+・Noto Sans CJK JP Bold（Copyright Adobe）から、日本語で使う文字だけを取り出したもの　SIL Open Font License 1.1　https://openfontlicense.org
