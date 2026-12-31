@@ -8,14 +8,6 @@
 
     <Geometry x:Key="IcPlay">M8,5 L8,19 L19,12 Z</Geometry>
     <Geometry x:Key="IcPause">M6,5 L10,5 L10,19 L6,19 Z M14,5 L18,5 L18,19 L14,19 Z</Geometry>
-    <Geometry x:Key="IcBack">M12,5 V1 L7,6 l5,5 V7 c3.31,0 6,2.69 6,6 s-2.69,6 -6,6 -6,-2.69 -6,-6 H4 c0,4.42 3.58,8 8,8 s8,-3.58 8,-8 -3.58,-8 -8,-8 z</Geometry>
-    <Geometry x:Key="IcFolder">M3,6 a2,2 0 0 1 2,-2 h4.6 l2,2 H19 a2,2 0 0 1 2,2 v10 a2,2 0 0 1 -2,2 H5 a2,2 0 0 1 -2,-2 z</Geometry>
-    <Geometry x:Key="IcFilm">F0 M4,4 h16 a2,2 0 0 1 2,2 v12 a2,2 0 0 1 -2,2 H4 a2,2 0 0 1 -2,-2 V6 a2,2 0 0 1 2,-2 z M4,6 v12 h16 V6 z M10,8.5 l6,3.5 -6,3.5 z</Geometry>
-    <Geometry x:Key="IcVol">M3,9 v6 h4 l5,5 V4 L7,9 z M16.5,12 c0,-1.77 -1,-3.29 -2.5,-4.03 v8.05 c1.5,-0.73 2.5,-2.25 2.5,-4.02 z M14,3.23 v2.06 c2.89,0.86 5,3.54 5,6.71 s-2.11,5.85 -5,6.71 v2.06 c4,-0.91 7,-4.49 7,-8.77 s-3,-7.86 -7,-8.77 z</Geometry>
-    <Geometry x:Key="IcMute">M3,9 v6 h4 l5,5 V4 L7,9 z M15,9.4 L16.4,8 L19,10.6 L21.6,8 L23,9.4 L20.4,12 L23,14.6 L21.6,16 L19,13.4 L16.4,16 L15,14.6 L17.6,12 z</Geometry>
-    <Geometry x:Key="IcFull">M4,4 h6 v2 H6 v4 H4 z M14,4 h6 v6 h-2 V6 h-4 z M4,14 h2 v4 h4 v2 H4 z M18,14 h2 v6 h-6 v-2 h4 z</Geometry>
-    <Geometry x:Key="IcPrev">M6,5 h2 v14 H6 z M20,5 v14 L9.5,12 z</Geometry>
-    <Geometry x:Key="IcNext">M16,5 h2 v14 h-2 z M4,5 v14 L14.5,12 z</Geometry>
 
     <Style TargetType="Path" x:Key="Ic">
       <Setter Property="Fill" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Control}}"/>
@@ -101,6 +93,43 @@
         </Setter.Value>
       </Setter>
     </Style>
+
+    <!-- 多くても重くならない、縦の一覧 -->
+    <Style x:Key="Rows" TargetType="ItemsControl">
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/><Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ItemsControl">
+            <ScrollViewer x:Name="Sv" CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"><ItemsPresenter/></ScrollViewer>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Setter Property="ItemsPanel"><Setter.Value><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></Setter.Value></Setter>
+    </Style>
+    <!-- 左の欄の1行。押したときのことは、置いた側の Button.Click で受ける -->
+    <DataTemplate DataType="{x:Type l:Place}">
+      <Button Style="{StaticResource Btn}" ToolTip="{Binding Tip}" ToolTipService.InitialShowDelay="900">
+        <Button.Template>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="b" Background="#01000000" CornerRadius="{DynamicResource RSel}" Padding="8,5" TextElement.Foreground="{DynamicResource Text}">
+              <DockPanel Margin="{Binding Indent}">
+                <Button Style="{StaticResource Flat}" Tag="fold" Content="{Binding Fold}" IsEnabled="{Binding CanFold}" Width="20" MinHeight="20" Padding="0" Foreground="{DynamicResource Sub}" Visibility="{Binding FoldVis}"/>
+                <l:SysIcon Key="{Binding Icon}" Margin="0,0,9,0"/>
+                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              </DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource RowHi}"/></Trigger>
+              <DataTrigger Binding="{Binding On}" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource SelBg}"/><Setter TargetName="b" Property="TextElement.Foreground" Value="{DynamicResource SelFg}"/><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="b" Property="BorderThickness" Value="{DynamicResource TSel}"/></DataTrigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Button.Template>
+      </Button>
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type l:HeadRow}">
+      <TextBlock Text="{Binding Text}" FontSize="12.5" Foreground="{DynamicResource Sub}" Margin="8,12,0,4"/>
+    </DataTemplate>
 
     <Style TargetType="ScrollBar">
       <Setter Property="Background" Value="Transparent"/>

@@ -31,7 +31,7 @@ public class Settings
 {
     public List<string> Folders { get; set; } = new();
     public string Sort { get; set; } = "name";
-    public bool Pictures { get; set; }       // 絵で並べるか（ふだんは名前の一覧）
+    public bool? Desc { get; set; }          // 逆の順か（1.4 までの記録には無い）
     public string LastDir { get; set; } = ""; // 最後に開いていたフォルダ
     public int Volume { get; set; } = 100;
     public bool Boost { get; set; }
@@ -61,7 +61,6 @@ public static class Store
 {
     public static readonly string Dir = Environment.GetEnvironmentVariable("MPW_DATA")
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaPlayerWin");
-    public static string ThumbDir => Path.Combine(Dir, "thumbs");
     public static string LogPath => Path.Combine(Dir, "log.txt");
     static string FilePath => Path.Combine(Dir, "data.json");
     static readonly JsonSerializerOptions Opt = new()
@@ -78,7 +77,7 @@ public static class Store
 
     public static void Load()
     {
-        Directory.CreateDirectory(ThumbDir);
+        Directory.CreateDirectory(Dir);
         _loaded = true;
         foreach (var p in new[] { FilePath, FilePath + ".bak" })
         {
@@ -86,6 +85,11 @@ public static class Store
             try
             {
                 Data = JsonSerializer.Deserialize<Data>(File.ReadAllText(p), Opt) ?? new();
+                if (S.Desc == null) // 1.4 までの並べ方を引きつぐ
+                {
+                    S.Sort = S.Sort switch { "new" => "date", "recent" => "pos", "size" => "size", _ => "name" };
+                    S.Desc = S.Sort != "name";
+                }
                 return;
             }
             catch (Exception x)

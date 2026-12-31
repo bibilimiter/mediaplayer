@@ -5,7 +5,7 @@
              Background="Black" xmlns:l="clr-namespace:MediaPlayerWin">
   <vlc:VideoView x:Name="View" Background="Black">
     <!-- 動画の上に重ねる画面。ほんの少し色を付けて、マウスを受けとれるようにしている -->
-    <Grid x:Name="Over" Background="#01000000" TextElement.Foreground="{DynamicResource Text}" TextElement.FontFamily="Yu Gothic UI, Meiryo, Segoe UI" TextElement.FontSize="14" UseLayoutRounding="True" AllowDrop="True">
+    <Grid x:Name="Over" Focusable="True" FocusVisualStyle="{x:Null}" Background="#01000000" TextElement.Foreground="{DynamicResource Text}" TextElement.FontFamily="Yu Gothic UI, Meiryo, Segoe UI" TextElement.FontSize="14" UseLayoutRounding="True" AllowDrop="True">
       <!-- ボタンをかくしている間の、細い進み具合バー -->
       <Grid x:Name="MiniBar" Height="4" VerticalAlignment="Bottom" Background="#38FFFFFF" IsHitTestVisible="False" Visibility="Collapsed">
         <Rectangle x:Name="MiniFill" Fill="{DynamicResource Bar}" HorizontalAlignment="Left" Width="0"/>
@@ -24,8 +24,9 @@
         </Border>
 
         <DockPanel x:Name="TopBar" VerticalAlignment="Top" Margin="20,14">
-          <Button Style="{StaticResource Glass}" Click="Back_Click">
-            <StackPanel Orientation="Horizontal"><l:LineIcon Kind="back" Size="18" Margin="-3,0,4,0"/><TextBlock Text="一覧" VerticalAlignment="Center"/></StackPanel></Button>
+          <Button x:Name="HistBackBtn" Style="{StaticResource Glass}" Padding="9,8" Margin="0,0,6,0" Click="HistBack_Click"><l:LineIcon Kind="left2" Size="20"/></Button>
+          <Button x:Name="HistFwdBtn" Style="{StaticResource Glass}" Padding="9,8" Margin="0,0,6,0" Click="HistFwd_Click"><l:LineIcon Kind="right2" Size="20"/></Button>
+          <Button Style="{StaticResource Glass}" Padding="9,8" Click="Back_Click" ToolTip="動画を閉じて、このフォルダの一覧へ（Esc）"><l:LineIcon Kind="up" Size="20"/></Button>
           <StackPanel x:Name="TopRight" DockPanel.Dock="Right" Orientation="Horizontal">
             <Button x:Name="TimerBtn" Style="{StaticResource Primary}" l:Ui.Radius="{DynamicResource RGlass}" Margin="8,0,0,0" Visibility="Collapsed" Click="Timer_Click"/>
             <Button x:Name="ChapBtn" Style="{StaticResource Glass}" Margin="8,0,0,0" Click="Chap_Click" Visibility="Collapsed">
@@ -36,7 +37,7 @@
               <StackPanel Orientation="Horizontal"><l:LineIcon Kind="speed" Size="19" Margin="0,0,7,0"/><TextBlock x:Name="SpeedText" Text="1.0" VerticalAlignment="Center"/></StackPanel></Button>
             <Button x:Name="MoreBtn" Style="{StaticResource Glass}" Margin="8,0,0,0" Padding="11,8" Click="More_Click" ToolTip="設定" AutomationProperties.Name="設定"><l:LineIcon Kind="gear" Size="21"/></Button>
           </StackPanel>
-          <TextBlock x:Name="TitleText" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="14,0" TextTrimming="CharacterEllipsis"/>
+          <l:PathBar x:Name="Where" Background="{DynamicResource GlassBg}" BorderBrush="{DynamicResource GlassLine}" CornerRadius="{DynamicResource RGlass}" Margin="10,0,2,0"/>
         </DockPanel>
 
         <StackPanel x:Name="Mid" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -103,6 +104,8 @@
       <Border x:Name="Mark" Background="#A6000000" CornerRadius="22" Padding="20,11" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="20,150,20,0" Visibility="Collapsed" IsHitTestVisible="False">
         <TextBlock x:Name="MarkText" FontSize="17" TextAlignment="Center" TextWrapping="Wrap" Foreground="White"/>
       </Border>
+
+      <l:SidePanel x:Name="Side" HorizontalAlignment="Left"/>
 
       <Border x:Name="Panel" Background="{DynamicResource MenuBg}" BorderBrush="{DynamicResource MenuLine}" BorderThickness="1" CornerRadius="{DynamicResource RMenu}" Width="348" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,62,16,120" Visibility="Collapsed">
         <DockPanel>

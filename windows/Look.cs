@@ -61,7 +61,7 @@ public class Look
             GlassBg=#59000000 GlassLine=#00FFFFFF MenuBg=0:#EB0B0A09,#FA0B0A09 MenuLine=#55D9B36A HeadFg=#D9B36A GrpBg=#00000000 ItemHi=#22D9B36A
             DockBg=#00000000 DockLine=#00000000 RoundBg=#00000000 RoundLine=#00000000 PlayBg=#59000000 PlayFg=#FFFFFF PlayLine=#FFFFFF
             HeadBar=#0B0A09 SideBg=#0B0A09 SideLine=#2A2620 SelBg=0:#33D9B36A,#00D9B36A SelFg=#D9B36A RowBg=#01000000 RowLine=#231F1A RowHi=0:#2ED9B36A,#00D9B36A
-            FolderIc=#D9B36A FilmIc=#D9B36A FolderBox=#00000000 FilmBox=#00000000 TogOff=#45FFFFFF Knob=#FFFFFF
+            FolderIc=#D9B36A TogOff=#45FFFFFF Knob=#FFFFFF
             """, "RBtn=2 RGlass=2 RMenu=0 RGrp=0 RItem=2 RDock=0 RSide=0 RRow=0 RSel=0 RField=2",
             l => { l.Drawer = true; l.MenuW = 372; l.Dock = new(24, 0, 24, 12); l.DockPad = new(0); l.R["TSel"] = new Thickness(2, 0, 0, 0); }),
 
@@ -71,9 +71,9 @@ public class Look
             GlassBg=#B81C2233 GlassLine=#26FFFFFF MenuBg=#E61C2233 MenuLine=#2EFFFFFF HeadFg=#B9C1D0 GrpBg=#12FFFFFF ItemHi=#1FFFFFFF
             DockBg=#D91C2233 DockLine=#26FFFFFF RoundBg=#B01C2233 RoundLine=#26FFFFFF PlayBg=#FFFFFF PlayFg=#111827 PlayLine=#FFFFFF
             HeadBar=#00000000 SideBg=#0DFFFFFF SideLine=#00000000 SelBg=#22FFFFFF SelFg=#FFFFFF RowBg=#0DFFFFFF RowLine=#00000000 RowHi=#24FFFFFF
-            FolderIc=#9ACCFF FilmIc=#CFB6FF FolderBox=#335AA9FF FilmBox=#30B48CFF TogOff=#2EFFFFFF Knob=#FFFFFF
+            FolderIc=#9ACCFF TogOff=#2EFFFFFF Knob=#FFFFFF
             """, "RBtn=17 RGlass=21 RMenu=24 RGrp=16 RItem=0 RDock=26 RSide=22 RRow=16 RSel=13 RField=19",
-            l => { l.Grouped = true; l.Dock = new(120, 0, 120, 18); l.DockPad = new(20, 8, 20, 8); l.DockMax = 1400; l.R["TSide"] = new Thickness(0); l.R["MSide"] = new Thickness(18, 4, 0, 18); l.R["TRow"] = new Thickness(0); l.R["MRow"] = new Thickness(0, 0, 14, 6); }),
+            l => { l.Grouped = true; l.Dock = new(120, 0, 120, 18); l.DockPad = new(20, 8, 20, 8); l.DockMax = 1400; l.R["TSide"] = new Thickness(0); l.R["MSide"] = new Thickness(18, 4, 0, 18); l.R["TRow"] = new Thickness(0); l.R["MRow"] = new Thickness(0, 0, 14, 2); }),
 
         Make("win11", "Windows 11 風", "設定画面と同じ雰囲気", """
             Bg=#202020 Panel=#2C2C2C Line=#3D3D3D Hover=#5A5A5A Text=#FFFFFF Sub=#ADADAD Accent=#4CC2FF Field=#2D2D2D
@@ -81,9 +81,9 @@ public class Look
             GlassBg=#CC2C2C2C GlassLine=#14FFFFFF MenuBg=#FA2C2C2C MenuLine=#1AFFFFFF HeadFg=#ADADAD GrpBg=#00000000 ItemHi=#14FFFFFF
             DockBg=#F2202020 DockLine=#14FFFFFF RoundBg=#00000000 RoundLine=#00000000 PlayBg=#4CC2FF PlayFg=#111111 PlayLine=#4CC2FF
             HeadBar=#1A1A1A SideBg=#202020 SideLine=#0FFFFFFF SelBg=#14FFFFFF SelFg=#FFFFFF RowBg=#08FFFFFF RowLine=#00000000 RowHi=#17FFFFFF
-            FolderIc=#FFD166 FilmIc=#4CC2FF FolderBox=#00000000 FilmBox=#00000000 TogOff=#45FFFFFF Knob=#FFFFFF
+            FolderIc=#FFD166 TogOff=#45FFFFFF Knob=#FFFFFF
             """, "RBtn=5 RGlass=5 RMenu=8 RGrp=0 RItem=5 RDock=0 RSide=0 RRow=5 RSel=5 RField=5",
-            l => { l.Ruled = true; l.LowPlay = true; l.Dock = new(0); l.DockPad = new(20, 6, 20, 8); l.R["TRow"] = new Thickness(0); l.R["MRow"] = new Thickness(0, 0, 14, 3); l.R["TSel"] = new Thickness(3, 0, 0, 0); }),
+            l => { l.Ruled = true; l.LowPlay = true; l.Dock = new(0); l.DockPad = new(20, 6, 20, 8); l.R["TRow"] = new Thickness(0); l.R["MRow"] = new Thickness(0, 0, 14, 1); l.R["TSel"] = new Thickness(3, 0, 0, 0); }),
 
         Make("night", "ナイト", "紺に水色と紫の光", """
             Bg=60:#080C1C,#0B0F26,#1E1642 Panel=#0F1738 Line=#24346B Hover=#3F5AA8 Text=#EAF4FF Sub=#8FA3C8 Accent=#27D3FF Field=#111A3C
@@ -91,9 +91,9 @@ public class Look
             GlassBg=#B30A1230 GlassLine=#5527D3FF MenuBg=#F00A1130 MenuLine=#8827D3FF HeadFg=#27D3FF GrpBg=#16204A ItemHi=30:#5527D3FF,#669A5BFF
             DockBg=#00000000 DockLine=#00000000 RoundBg=#00000000 RoundLine=#00000000 PlayBg=#CC0A1230 PlayFg=#EAF4FF PlayLine=#27D3FF
             HeadBar=#00000000 SideBg=#00000000 SideLine=#00000000 SelBg=0:#4027D3FF,#309A5BFF SelFg=#EAF4FF RowBg=#101838 RowLine=#00000000 RowHi=0:#3327D3FF,#559A5BFF
-            FolderIc=#27D3FF FilmIc=#B48CFF FolderBox=#00000000 FilmBox=#00000000 TogOff=#38FFFFFF Knob=#FFFFFF
+            FolderIc=#27D3FF TogOff=#38FFFFFF Knob=#FFFFFF
             """, "RBtn=3,10,3,10 RGlass=4,12,4,12 RMenu=4,20,4,20 RGrp=3,11,3,11 RItem=3,11,3,11 RDock=0 RSide=0 RRow=3,14,3,14 RSel=3,12,3,12 RField=3,12,3,12",
-            l => { l.Tiles = true; l.MenuW = 384; l.Dock = new(24, 0, 24, 12); l.DockPad = new(0); l.R["TRow"] = new Thickness(0); l.R["MRow"] = new Thickness(0, 0, 14, 7); }),
+            l => { l.Tiles = true; l.MenuW = 384; l.Dock = new(24, 0, 24, 12); l.DockPad = new(0); l.R["TRow"] = new Thickness(0); l.R["MRow"] = new Thickness(0, 0, 14, 3); }),
     };
 
     public static void Apply(string key)
@@ -141,6 +141,8 @@ public class LineIcon : FrameworkElement
         ["mute"] = "M4,9.5 v5 h3.5 L12,18.5 v-13 L7.5,9.5 z M15.5,9.5 l5,5 M20.5,9.5 l-5,5",
         ["back"] = "M15,5 l-7,7 7,7",
         ["right"] = "M9,5 l7,7 -7,7",
+        ["left2"] = "M19,12 H5 M11,18 l-6,-6 6,-6",
+        ["right2"] = "M5,12 h14 M13,6 l6,6 -6,6",
         ["up"] = "M12,19 V5 M6,11 l6,-6 6,6",
         ["folder"] = "M3,6 h6.5 l2,2.5 H21 V19 H3 z",
         ["film"] = "M4,5 h16 v14 H4 z M8,5 v14 M16,5 v14 M4,9.5 h4 M4,14.5 h4 M16,9.5 h4 M16,14.5 h4",
@@ -166,9 +168,13 @@ public class LineIcon : FrameworkElement
     protected override System.Windows.Size MeasureOverride(System.Windows.Size a) => new(Size, Size);
     protected override void OnRender(DrawingContext dc)
     {
-        if (!Shapes.TryGetValue(Kind, out var g)) return;
-        dc.PushTransform(new ScaleTransform(Size / 24, Size / 24));
-        dc.DrawGeometry(null, new Pen(Foreground, 1.7) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, g);
+        Draw(dc, Kind, Size, Foreground);
+    }
+    public static void Draw(DrawingContext dc, string kind, double size, Brush color)
+    {
+        if (!Shapes.TryGetValue(kind, out var g)) return;
+        dc.PushTransform(new ScaleTransform(size / 24, size / 24));
+        dc.DrawGeometry(null, new Pen(color, 1.7) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round }, g);
         dc.Pop();
     }
 }
