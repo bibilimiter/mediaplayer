@@ -46,7 +46,16 @@ public partial class PlayerView : UserControl
     {
         InitializeComponent();
         _win = w;
+        Side.Init(w);
         ApplyLook();
+        Where.DirClicked += SideAt;
+        Where.FileClicked += () => SideAt(Nav.Parent(_item.Path)!);
+        Where.Entered += w.EnterPath;
+        Where.StarClicked += () => w.Star(Nav.Parent(_item.Path)!);
+        Where.EditEnded += () => { Over.Focus(); ShowCtl(); };
+        _sideIn.Tick += (_, _) => { _sideIn.Stop(); SideShow(); };
+        _sideOut.Tick += (_, _) => { _sideOut.Stop(); SideHide(); };
+        Over.MouseLeave += (_, _) => _sideIn.Stop();
         _tick.Tick += (_, _) => Tick();
         _hide.Tick += (_, _) => HideCtl();
         _flash.Tick += (_, _) => { _flash.Stop(); Mark.Visibility = Visibility.Collapsed; };
@@ -54,9 +63,9 @@ public partial class PlayerView : UserControl
 
         Over.MouseMove += Over_Move;
         Over.MouseLeftButtonDown += Over_Down;
-        Over.MouseWheel += (_, e) => { if (Panel.IsMouseOver) return; Volume(Store.S.Volume + (e.Delta > 0 ? 5 : -5)); e.Handled = true; };
+        Over.MouseWheel += (_, e) => { if (Panel.IsMouseOver || Side.IsMouseOver) return; Volume(Store.S.Volume + (e.Delta > 0 ? 5 : -5)); e.Handled = true; };
         Over.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1) _ = Leave(); };
-        Over.MouseRightButtonUp += (_, e) => { if (!Panel.IsMouseOver) More_Click(this, e); };
+        Over.MouseRightButtonUp += (_, e) => { if (!Panel.IsMouseOver && !Side.IsMouseOver) More_Click(this, e); };
         Over.Loaded += (_, _) =>
         {
             // 動画の上の画面は別の窓として重なっているので、キーはこちらでも受けとる
@@ -101,7 +110,9 @@ public partial class PlayerView : UserControl
         double at = !fromStart && !_rec.Done && _rec.Pos > 5 ? _rec.Pos : 0;
         await Start(at);
         if (_closed) return;
-        TitleText.Text = v.Name;
+        _win.AddHist(v.Path);
+        ShowPath();
+        Side.Playing(v.Path);
         _win.Title = v.Name + " - MediaPlayer";
         int i = _list.FindIndex(x => x.Path == v.Path);
         PrevBtn.IsEnabled = i > 0; NextBtn.IsEnabled = i >= 0 && i < _list.Count - 1;
@@ -190,7 +201,7 @@ public partial class PlayerView : UserControl
         SavePos();
         _closed = true;
         _gen++;
-        foreach (var t in new[] { _tick, _hide, _flash, _click }) t.Stop();
+        foreach (var t in new[] { _tick, _hide, _flash, _click, _sideIn, _sideOut }) t.Stop();
         _preview?.Dispose();
         KeepAwake(false);
         Cursor = Over.Cursor = null;
@@ -419,7 +430,7 @@ public partial class PlayerView : UserControl
         }
     }
 
-    void MidVis() => Mid.Visibility = _menu || Look.Now.LowPlay && LowRow.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    void MidVis() => Mid.Visibility = _menu || Side.Shown || Look.Now.LowPlay && LowRow.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>見た目ごとにちがう並べ方を当てる。色と丸みは Resources が受け持つ。</summary>
     public void ApplyLook()
@@ -453,10 +464,88 @@ public partial class PlayerView : UserControl
         SpecText.Visibility = w - side < 700 ? Visibility.Collapsed : Visibility.Visible;
         LowRow.Visibility = h < 330 ? Visibility.Collapsed : Visibility.Visible;
         MidVis(); // 小さい窓では下の再生ボタンがなくなるので、真ん中に出す
-        TitleText.Visibility = w < 620 ? Visibility.Hidden : Visibility.Visible;
+        Where.Visibility = w < 620 ? Visibility.Hidden : Visibility.Visible;
         TopBar.LayoutTransform = w < 620 ? new ScaleTransform(0.85, 0.85) : Transform.Identity;
+        FitSide();
         Mark.Margin = new Thickness(20, h < 400 ? 50 : 150, 20, 0);
     }
+
+    // ---------------------------------------------------------------- 左はしの一覧と、場所の欄
+
+    readonly DispatcherTimer _sideIn = new() { Interval = TimeSpan.FromMilliseconds(120) };  // 通りすぎただけでは出さない
+    readonly DispatcherTimer _sideOut = new() { Interval = TimeSpan.FromMilliseconds(300) };
+
+    public void ShowPath()
+    {
+        var dir = Nav.Parent(_item.Path)!;
+        Where.Set(dir, _item.Path, _win.IsStar(dir));
+        HistBackBtn.IsEnabled = _win.HistBack != null; HistFwdBtn.IsEnabled = _win.HistFwd != null;
+        HistBackBtn.ToolTip = "前に見ていた動画へもどる（Alt と ←）" + (_win.HistBack is { } b ? "：" + Nav.Name(b) : "");
+        HistFwdBtn.ToolTip = "次の動画へ進む（Alt と →）" + (_win.HistFwd is { } f ? "：" + Nav.Name(f) : "");
+    }
+
+    /// <summary>よく使う場所が変わった。</summary>
+    public void PlacesChanged() { ShowPath(); if (Side.Shown) Side.Show(_item.Path); }
+
+    /// <summary>上と下のバーの間に収める。</summary>
+    void FitSide()
+    {
+        double w = Over.ActualWidth, h = Over.ActualHeight;
+        if (w <= 0) return;
+        bool edge = Look.Now.Drawer;
+        double top = 14 + 38 * (w < 620 ? 0.85 : 1) + 10, low = BottomBar.ActualHeight + BottomBar.Margin.Bottom + 6;
+        if (h - top - low < 200) low = 8;
+        Side.Margin = new Thickness(edge ? 0 : 8, top, 0, low);
+        Side.Width = Math.Min(640, Math.Max(300, w * 0.7));
+        Side.Fit(Store.S.Zoom);
+    }
+
+    void SideShow()
+    {
+        if (Side.Shown || _menu || _win.Mini || Mouse.LeftButton == MouseButtonState.Pressed || Help.Visibility == Visibility.Visible || Panel.Visibility == Visibility.Visible || Where.Editing) return;
+        SideOpen(null);
+    }
+
+    /// <summary>左の一覧を、このフォルダで出す。</summary>
+    public void SideAt(string dir) { Side.Pinned = true; SideOpen(dir); }
+
+    void SideOpen(string? dir)
+    {
+        _sideOut.Stop();
+        if (Panel.Visibility == Visibility.Visible) ClosePanel();
+        ShowCtl();
+        Over.UpdateLayout();
+        FitSide();
+        Side.Show(_item.Path, dir);
+        MidVis(); // 一覧と重なるので、真ん中のボタンはしまう
+    }
+
+    void SideHide()
+    {
+        _sideIn.Stop(); _sideOut.Stop();
+        if (!Side.Shown) return;
+        if (Side.Typing) Over.Focus();
+        Side.Hide();
+        MidVis();
+        ShowCtl();
+    }
+
+    /// <summary>カーソルが左はしに来たら出し、一覧から離れたら隠す。</summary>
+    void SideMouse(Point p)
+    {
+        if (!Side.Shown)
+        {
+            if (p.X <= 60 && !TopBar.IsMouseOver && !BottomBar.IsMouseOver) { if (!_sideIn.IsEnabled) _sideIn.Start(); }
+            else _sideIn.Stop();
+            return;
+        }
+        if (Side.IsMouseOver) Side.Pinned = false;
+        if (!Side.Pinned && !Side.Typing && p.X > Side.Margin.Left + Side.ActualWidth + 30) { if (!_sideOut.IsEnabled) _sideOut.Start(); }
+        else _sideOut.Stop();
+    }
+
+    void HistBack_Click(object s, RoutedEventArgs e) => _win.HistGo(-1);
+    void HistFwd_Click(object s, RoutedEventArgs e) => _win.HistGo(1);
 
     Point _lastMouse;
     void Over_Move(object s, MouseEventArgs e)
@@ -464,6 +553,8 @@ public partial class PlayerView : UserControl
         var p = e.GetPosition(Over);
         if ((p - _lastMouse).Length < 3) return; // 窓が動いただけでも呼ばれるため
         _lastMouse = p;
+        SideMouse(p);
+        if (Side.IsMouseOver) { ShowCtl(); return; }
         if (_disc == DiscKind.Dvd) MenuMouse(p, false);
         // メニューの上では、ボタンが項目をかくさないよう、上のはしに寄せたときだけ出す
         if (_menu && !_drag && !_volDrag && p.Y > 50 && !TopBar.IsMouseOver && !BottomBar.IsMouseOver) { Over.Cursor = null; return; }
@@ -507,7 +598,7 @@ public partial class PlayerView : UserControl
 
     void HideCtl(bool force = false)
     {
-        if (_drag || _volDrag || Panel.Visibility == Visibility.Visible || Help.Visibility == Visibility.Visible) return;
+        if (_drag || _volDrag || Side.Shown || Where.Editing || Panel.Visibility == Visibility.Visible || Help.Visibility == Visibility.Visible) return;
         if (!force && (TopBar.IsMouseOver || BottomBar.IsMouseOver)) return;
         if (!force && _mp is { IsPlaying: false }) return;
         _hide.Stop();
@@ -532,9 +623,11 @@ public partial class PlayerView : UserControl
         if ((DateTime.UtcNow - _shownAt).TotalMilliseconds < 600) return; // 一覧でダブルクリックしたときの2回目
         if (Help.Visibility == Visibility.Visible) return;
         if (Panel.Visibility == Visibility.Visible) { if (!Panel.IsMouseOver) ClosePanel(); return; }
+        if (Where.Editing) { if (!Where.IsMouseOver) Over.Focus(); return; }
+        if (Side.Shown) { if (!Side.IsMouseOver && !TopBar.IsMouseOver && !BottomBar.IsMouseOver) SideHide(); return; }
         // メニューと見分けられないディスクもあるので、押したことは DVD ならいつでも伝える（項目が無ければ何も起きない）
         if (_disc == DiscKind.Dvd && !TopBar.IsMouseOver && !BottomBar.IsMouseOver) MenuMouse(e.GetPosition(Over), true);
-        if (_menu || BottomBar.IsMouseOver) return; // 下のバーの、ボタンの間を押しても止めない
+        if (_menu || BottomBar.IsMouseOver || TopBar.IsMouseOver) return; // 下のバーの、ボタンの間を押しても止めない
         if (e.ClickCount == 2)
         {
             _click.Stop();
@@ -650,8 +743,13 @@ public partial class PlayerView : UserControl
     public void OnKey(KeyEventArgs e)
     {
         var k = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey : e.Key; // 日本語入力がオンでも効くように
+        if (Where.Editing) return;
+        if (Side.Typing) { if (e.Key == Key.Escape) { e.Handled = true; SideHide(); } return; }
+        if (e.Key == Key.System && k is Key.Left or Key.Right && Keyboard.Modifiers == ModifierKeys.Alt) { e.Handled = true; if (!e.IsRepeat) _win.HistGo(k == Key.Left ? -1 : 1); return; }
         if (e.Key == Key.System && k != Key.Return) return;
         e.Handled = true;
+        if (k == Key.L && Keyboard.Modifiers == ModifierKeys.Control) { SideHide(); ShowCtl(); Where.Edit(); return; }
+        if (Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = false; return; } // Ctrl＋F などで全画面にならないように
         if (Help.Visibility == Visibility.Visible) { if (k is Key.Escape or Key.Return or Key.Space) Help.Visibility = Visibility.Collapsed; return; }
         if (InMenu())
         {
@@ -681,7 +779,8 @@ public partial class PlayerView : UserControl
             case Key.S: case Key.OemOpenBrackets: Speed(_rec.Speed - 0.1); break;
             case Key.R: Speed(1.0); break;
             case Key.Escape:
-                if (Panel.Visibility == Visibility.Visible) ClosePanel();
+                if (Side.Shown) SideHide();
+                else if (Panel.Visibility == Visibility.Visible) ClosePanel();
                 else if (_win.Full) _win.SetFull(false);
                 else if (_win.Mini) _win.SetMini(false);
                 else _ = Leave();
@@ -711,6 +810,7 @@ public partial class PlayerView : UserControl
     }
     void Begin(string name)
     {
+        SideHide();
         _panel = name;
         PanelBody.Children.Clear();
         Panel.Visibility = Visibility.Visible;
@@ -1095,7 +1195,7 @@ public partial class PlayerView : UserControl
         {
             ("マウスを動かす", "ボタンが出る（しばらくすると消える）"), ("画面をクリック", "再生／一時停止"), ("ダブルクリック・F", "全画面／元にもどす"),
             ("スペース", "再生／一時停止"), ("← →", "10秒もどる／すすむ（Shift といっしょで1分）"), ("ホイール・↑ ↓", "音量"), ("M", "音を消す／出す"),
-            ("S ・ D", "速さを 0.1 ずつ遅く・速く（[ ・ ] でも）"), ("R", "速さを 1.0 にもどす"), ("N　P", "次の動画／前の動画"), ("B", "しおりを付ける"), ("C", "いまの場面を画像でしまう"), ("Esc", "全画面をやめる／一覧にもどる"),
+            ("S ・ D", "速さを 0.1 ずつ遅く・速く（[ ・ ] でも）"), ("R", "速さを 1.0 にもどす"), ("N　P", "次の動画／前の動画"), ("B", "しおりを付ける"), ("C", "いまの場面を画像でしまう"), ("左はしに寄せる", "フォルダと動画の一覧が出る"), ("Alt と ← →", "前に見ていた動画へ／次へ"), ("Ctrl と L", "場所を打ちこむ"), ("Esc", "全画面をやめる／一覧にもどる"),
         };
         foreach (var (a, b) in xs)
         {

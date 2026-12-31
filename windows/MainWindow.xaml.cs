@@ -12,32 +12,19 @@ using Microsoft.Win32;
 namespace MediaPlayerWin;
 
 public record HeadRow(string Text);
-public record HintRow(string Text);
-public record ColsRow;
-public record ListRow(Card Item);
-public class GridRow
-{
-    public required List<Card> Items { get; init; }
-    public double CardW { get; init; }
-    public double CardH => CardW * 9 / 16;
-}
 
 public partial class MainWindow : Window
 {
-    static readonly (string Key, string Label)[] Sorts =
-        { ("name", "名前の順"), ("new", "新しい順（ファイルの日時）"), ("recent", "最近見た順"), ("size", "大きい順") };
-
-    const string Recent = "*recent";            // 「最近見た動画」の仮の場所
     string _dir = "";                           // いま開いているフォルダ
-    readonly Stack<string> _back = new();       // 「戻る」で戻るフォルダ
-    List<string> _dirs = new();                 // 中のフォルダ
+    string? _sel;                               // 選んでいる行の場所
+    readonly Stack<string> _back = new(), _fwd = new();
+    List<FolderItem> _dirs = new();             // 中のフォルダ
     List<VideoItem> _files = new();             // 中の動画（探しているときは、見つかった動画）
     string? _error;
     CancellationTokenSource _load = new();
-    DateTime _movedAt;                          // 画面が変わった時刻（ダブルクリックの2回目を拾わないため）
+    DateTime _movedAt;                          // 画面が変わった時刻（続けて押したときの2回目を拾わないため）
     readonly Dictionary<string, double> _scroll = new(StringComparer.OrdinalIgnoreCase);
     readonly DispatcherTimer _toastTimer = new();
-    readonly DispatcherTimer _layoutTimer = new() { Interval = TimeSpan.FromMilliseconds(120) };
     readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     PlayerView? _player;
     bool _loading, _opening, _closing;
@@ -53,11 +40,12 @@ public partial class MainWindow : Window
         if (on) { Left = s.X; Top = s.Y; } else WindowStartupLocation = WindowStartupLocation.CenterScreen;
         if (s.Max) WindowState = WindowState.Maximized;
         LookBtn.Content = "見た目：" + Look.Now.Name;
-        Ver.Text = "Windows版 v" + typeof(App).Assembly.GetName().Version!.ToString(3);
 
         _toastTimer.Tick += (_, _) => { _toastTimer.Stop(); Toast.Visibility = Visibility.Collapsed; };
-        _layoutTimer.Tick += (_, _) => { _layoutTimer.Stop(); if (_player == null) Render(); };
-        List.SizeChanged += (_, e) => { if (e.WidthChanged) { _layoutTimer.Stop(); _layoutTimer.Start(); } };
+        Where.DirClicked += d => Go(d);
+        Where.Entered += t => EnterPath(t);
+        Where.StarClicked += () => Star(_dir);
+        Where.EditEnded += FocusList;
         SizeChanged += (_, _) => FitBrowser();
         SetZoom(Store.S.Zoom, false);
         PreviewKeyDown += OnKey;
@@ -65,7 +53,7 @@ public partial class MainWindow : Window
         DragOver += OnDragOver;
         Closing += OnClosing;
         _searchTimer.Tick += (_, _) => { _searchTimer.Stop(); Reload(); };
-        Loaded += (_, _) => { LoadPlaces(); if (_dir == "") Go(FirstDir(), false); };
+        Loaded += (_, _) => { _ = LoadPlaces(); if (_dir == "") Go(FirstDir()); };
     }
 
     // ---------------------------------------------------------------- フォルダを読む
@@ -76,132 +64,130 @@ public partial class MainWindow : Window
         return Store.S.LastDir != "" ? Store.S.LastDir : Store.S.Folders.FirstOrDefault() ?? (videos != "" ? videos : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
     }
 
-    /// <summary>フォルダを開く。</summary>
-    void Go(string dir, bool remember = true)
+    /// <summary>フォルダを開く。sel は、開いたあとに選んでおく行。hist は「もどる・進む」で動いたとき。</summary>
+    void Go(string dir, bool hist = false, string? sel = null)
     {
         _scroll[PageKey] = Sv?.VerticalOffset ?? 0;
-        if (remember && _dir != "" && !Same(_dir, dir)) _back.Push(_dir);
+        if (!hist && _dir != "" && !Nav.Same(_dir, dir)) { _back.Push(_dir); _fwd.Clear(); }
         _dir = dir;
+        _sel = sel;
         _movedAt = DateTime.UtcNow;
-        if (dir != Recent) { Store.S.LastDir = dir; Store.Save(); }
+        Store.S.LastDir = dir; Store.Save();
         if (Search.Text != "") { Search.Text = ""; _searchTimer.Stop(); }
-        Browser.Focus(); // 場所や探す欄にカーソルが残ると、キーが効かなくなる
+        Browser.Focus(); // 探す欄にカーソルが残ると、キーが効かなくなる
         _dirs = new(); _files = new();
-        Reload(false);
+        Reload(hist ? _scroll.GetValueOrDefault(PageKey) : 0, true);
     }
 
-    static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    /// <summary>フォルダの中身。「PC」ならドライブの一覧。裏で呼ぶ。</summary>
+    public (List<FolderItem>, List<VideoItem>, string?) ReadDir(string dir)
+    {
+        if (dir != Nav.Pc) return Library.Read(dir);
+        var set = PlacesNow == PlaceSet.Empty ? PlaceSet.Read(new(), new()) : PlacesNow;
+        return (set.Drives.Select(d => new FolderItem(d.Path, d.Name, d.Icon)).ToList(), new(), null);
+    }
 
-    /// <summary>いまのフォルダ（または探した結果）を、裏で読み直す。</summary>
-    async void Reload(bool keepScroll = true)
+    /// <summary>いまのフォルダ（または探した結果）を、裏で読み直す。at は読んだあとの縦の位置（null なら今のまま）。</summary>
+    async void Reload(double? at = null, bool focus = false)
     {
         _load.Cancel();
         var ct = (_load = new()).Token;
         string dir = _dir, q = Search.Text.Trim();
         _loading = true; _error = null;
-        Render(keepScroll);
-        var seen = dir == Recent ? Store.Data.Videos.Values.ToList() : null;
-        var r = await Task.Run(() =>
-            seen != null ? Library.Recent(seen, q) : q != "" ? Library.Find(dir, q, ct) : Library.Read(dir));
+        Render();
+        var r = await Task.Run(() => q != "" && dir != Nav.Pc ? Library.Find(dir, q, ct) : ReadDir(dir));
         if (ct.IsCancellationRequested) return;
         _loading = false;
         (_dirs, _files, _error) = r;
-        if (_player == null) Render(keepScroll);
+        if (_player != null) return;
+        Render();
+        if (at is { } y) { List.UpdateLayout(); Sv?.ScrollToVerticalOffset(y); }
+        if (focus) FocusList();
     }
 
-    /// <summary>左の「場所」。ドライブを調べるのは時間がかかることがあるので、裏でする。</summary>
-    async void LoadPlaces()
+    /// <summary>左の欄に出すもの。再生中の左の一覧でも使う。</summary>
+    public PlaceSet PlacesNow { get; private set; } = PlaceSet.Empty;
+
+    public async Task LoadPlaces()
     {
         var mine = Store.S.Folders.ToList();
-        var rows = await Task.Run(() =>
-        {
-            var l = new List<object> { new Place("最近見た動画", Recent, "clock") };
-            void Known(string name, string path, string icon) { if (path != "" && Directory.Exists(path)) l.Add(new Place(name, path, icon)); }
-            Known("デスクトップ", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "desk");
-            Known("ダウンロード", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"), "down");
-            Known("ビデオ", Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "film");
-            l.Add(new HeadRow("PC"));
-            foreach (var d in DriveInfo.GetDrives())
-            {
-                try
-                {
-                    if (!d.IsReady) continue;
-                    var n = d.Name.TrimEnd('\\');
-                    l.Add(new Place(d.VolumeLabel == "" ? n : $"{d.VolumeLabel} ({n})", d.Name, "drive"));
-                }
-                catch (Exception x) { Store.Log("drive " + d.Name + ": " + x.Message); }
-            }
-            if (mine.Count > 0) l.Add(new HeadRow("登録したフォルダ"));
-            foreach (var f in mine)
-            {
-                var n = Path.GetFileName(f.TrimEnd('\\'));
-                l.Add(new Place(n == "" ? f : n, f, "folder", true));
-            }
-            return l;
-        });
+        var seen = Store.Data.Videos.Values.ToList();
+        PlacesNow = await Task.Run(() => PlaceSet.Read(mine, seen));
+        var rows = new List<object> { new HeadRow("よく使う場所") };
+        rows.AddRange(PlacesNow.Quick);
+        rows.Add(new HeadRow("PC"));
+        rows.Add(new Place("PC", Nav.Pc, "pc"));
+        rows.AddRange(PlacesNow.Drives);
+        if (PlacesNow.Recent.Count > 0) rows.Add(new HeadRow("最近見た動画"));
+        rows.AddRange(PlacesNow.Recent);
         Places.ItemsSource = rows;
         MarkPlace();
     }
 
     void MarkPlace()
     {
-        foreach (var x in Places.Items.OfType<Place>()) x.On = Same(x.Path, _dir);
+        foreach (var x in Places.Items.OfType<Place>()) x.On = Nav.Same(x.Path, _dir);
+    }
+
+    public bool IsStar(string dir) => Store.S.Folders.Contains(dir, StringComparer.OrdinalIgnoreCase);
+    /// <summary>よく使う場所に入れる・はずす。</summary>
+    public async void Star(string dir)
+    {
+        bool had = Store.S.Folders.RemoveAll(x => Nav.Same(x, dir)) > 0;
+        if (!had) Store.S.Folders.Add(dir);
+        Store.Save();
+        ShowToast($"「{Nav.Name(dir)}」を、よく使う場所" + (had ? "からはずしました。" : "に入れました。"));
+        if (_player == null) Where.Set(_dir, null, IsStar(_dir));
+        await LoadPlaces();
+        _player?.PlacesChanged();
     }
 
     // ---------------------------------------------------------------- 一覧を描く
 
     ScrollViewer? Sv => List.Template?.FindName("Sv", List) as ScrollViewer;
     string PageKey => _dir + "|" + Search.Text;
+    bool _drawing;
 
-    void Render(bool keepScroll = true)
+    void Render()
     {
-        var s = Store.S;
         string q = Search.Text.Trim();
-        double off = keepScroll ? Sv?.VerticalOffset ?? 0 : _scroll.GetValueOrDefault(PageKey);
-        bool recent = _dir == Recent;
-
-        if (!PathBox.IsKeyboardFocused) PathBox.Text = recent ? "最近見た動画" : _dir;
-        BackBtn.IsEnabled = _back.Count > 0;
-        UpBtn.IsEnabled = !recent && ParentOf(_dir) != null;
-        ExploreBtn.IsEnabled = !recent;
-        PinBtn.Visibility = recent || s.Folders.Contains(_dir, StringComparer.OrdinalIgnoreCase) ? Visibility.Collapsed : Visibility.Visible;
-        SortBtn.Visibility = recent ? Visibility.Collapsed : Visibility.Visible;
-        SortBtn.Content = Sorts.First(x => x.Key == s.Sort || x.Key == "name" && !Sorts.Any(y => y.Key == s.Sort)).Label + "  ▾";
-        Ui.SetOn(GridBtn, s.Pictures); Ui.SetOn(ListBtn, !s.Pictures);
-        var name = Path.GetFileName(_dir.TrimEnd('\\'));
-        DirTitle.Text = recent ? "最近見た動画" : name == "" ? _dir : name;
+        Where.Set(_dir, null, IsStar(_dir));
+        BackBtn.IsEnabled = _back.Count > 0; FwdBtn.IsEnabled = _fwd.Count > 0;
+        UpBtn.IsEnabled = ExploreBtn.IsEnabled = _dir != Nav.Pc;
+        foreach (var (b, t) in new[] { (HName, "名前"), (HSeen, "見たところ"), (HDate, "更新日時"), (HSize, "サイズ") })
+            b.Content = t + ((string)b.Tag == Store.S.Sort ? Store.S.Desc == true ? "  ▼" : "  ▲" : "");
         MarkPlace();
 
-        var files = recent ? _files : Library.Sort(_files, s.Sort);
-        var dirs = _dirs.Select(d => new FolderItem(d)).ToList();
-        dirs = (s.Sort == "new" ? dirs.OrderByDescending(d => d.MTime) : dirs.OrderBy(d => d.Name, Natural.I)).ToList();
-        var cards = dirs.Cast<Card>().Concat(files).ToList();
-
-        Status.Text = _loading ? (q == "" ? "読んでいます…" : "探しています…")
-            : string.Join(" ・ ", new[] { dirs.Count > 0 ? $"フォルダ {dirs.Count}" : "", files.Count > 0 ? $"動画 {files.Count} 本（{Fmt.Size(files.Sum(x => x.Size))}）" : "" }.Where(x => x != ""));
-
-        var rows = new List<object>();
-        if (_error != null) rows.Add(new HintRow(_error));
-        if (!_loading && q != "") rows.Add(new HeadRow(files.Count == 0 ? $"「{q}」が名前に入っている動画はありません" :
-            $"「{q}」が名前に入っている動画：{files.Count} 本" + (files.Count >= Library.FindMax ? "（多いので、ここまで）" : "")));
-        else if (!_loading && _error == null && files.Count == 0)
-            rows.Add(new HintRow(recent ? "まだ見た動画がありません。" : dirs.Count == 0 ? "このフォルダには、フォルダも動画もありません。" : "このフォルダに動画はありません。下のフォルダを開いてください。"));
-
-        if (!s.Pictures && !recent && cards.Count > 0) rows.Add(new ColsRow());
-        if (!s.Pictures) rows.AddRange(cards.Select(c => new ListRow(c)));
-        else
-        {
-            double w = Math.Max(200, List.ActualWidth - 14);
-            int cols = Math.Max(1, (int)(w / 230));
-            double cw = Math.Floor(w / cols) - 18;
-            for (int i = 0; i < cards.Count; i += cols)
-                rows.Add(new GridRow { Items = cards.GetRange(i, Math.Min(cols, cards.Count - i)), CardW = cw });
-        }
+        var dirs = q != "" && _dir == Nav.Pc ? _dirs.Where(d => Library.Hit(d.Label, q)).ToList() : _dirs;
+        var files = Library.Sort(_files);
+        var rows = Library.Sort(dirs).Cast<Card>().Concat(files).ToList();
+        double at = Sv?.VerticalOffset ?? 0;
+        _drawing = true;
         List.ItemsSource = rows;
-        Dispatcher.BeginInvoke(() => Sv?.ScrollToVerticalOffset(off), DispatcherPriority.Loaded);
+        List.SelectedItem = _sel == null ? null : rows.FirstOrDefault(x => Nav.Same(x.Path, _sel));
+        _drawing = false;
+        Sv?.ScrollToVerticalOffset(at);
+
+        Msg.Text = _loading ? "" : _error ?? (rows.Count > 0 || _dir == Nav.Pc && q == "" ? "" : q != "" ? $"「{q}」が名前に入っている動画はありません。" : "このフォルダには、フォルダも動画もありません。");
+        Status.Text = (_loading ? (q == "" ? "読んでいます…" : "探しています…")
+            : string.Join(" ・ ", new[] { dirs.Count > 0 ? (_dir == Nav.Pc ? "ドライブ " : "フォルダ ") + dirs.Count : "", files.Count > 0 ? $"動画 {files.Count} 本（{Fmt.Size(files.Sum(x => x.Size))}）" + (q != "" && files.Count >= Library.FindMax ? " 多いので、ここまで" : "") : "" }.Where(x => x != "")))
+            + "　　Windows版 v" + typeof(App).Assembly.GetName().Version!.ToString(3);
     }
 
-    static string? ParentOf(string dir) { try { return Path.GetDirectoryName(dir.Length > 3 ? dir.TrimEnd('\\') : dir); } catch { return null; } }
+    /// <summary>選んでいる行を見えるようにして、矢印キーで動けるようにする。</summary>
+    void FocusList() => Dispatcher.BeginInvoke(() =>
+    {
+        if (_player != null || Search.IsKeyboardFocused || Where.Editing) return;
+        if (List.SelectedItem is { } x)
+        {
+            List.ScrollIntoView(x);
+            List.UpdateLayout();
+            if (List.ItemContainerGenerator.ContainerFromItem(x) is ListBoxItem i) { i.Focus(); return; }
+        }
+        List.Focus();
+    }, DispatcherPriority.Loaded);
+
+    void List_Selected(object s, SelectionChangedEventArgs e) { if (!_drawing) _sel = (List.SelectedItem as Card)?.Path; }
 
     public void ShowToast(string t, double sec = 4)
     {
@@ -215,68 +201,66 @@ public partial class MainWindow : Window
 
     // ---------------------------------------------------------------- 一覧のボタン
 
-    void Card_Click(object sender, RoutedEventArgs e)
+    void Row_Open(object sender, MouseButtonEventArgs e)
     {
-        if (e.Source != sender) return; // 中の「…」を押したとき
-        // エクスプローラーのくせでダブルクリックしても、2回目でさらに奥へ入らないようにする
-        if ((DateTime.UtcNow - _movedAt).TotalMilliseconds < 450) return;
-        var c = (Card)((FrameworkElement)sender).DataContext;
-        if (c is FolderItem f) Go(f.Path);
-        else PlayFromList((VideoItem)c);
+        if (e.ChangedButton != MouseButton.Left || (DateTime.UtcNow - _movedAt).TotalMilliseconds < 450) return;
+        e.Handled = true;
+        OpenRow((Card)((FrameworkElement)sender).DataContext);
+    }
+
+    void OpenRow(Card c)
+    {
+        if (c is VideoItem v) PlayFromList(v); else Go(c.Path);
     }
 
     void PlayFromList(VideoItem v, bool fromStart = false) =>
-        Play(v, _dir != Recent && Search.Text.Trim() == "" ? Library.Sort(_files, Store.S.Sort) : Siblings(v), fromStart);
+        Play(v, Search.Text.Trim() == "" ? Library.Sort(_files) : Siblings(v), fromStart);
 
-    void Place_Click(object sender, RoutedEventArgs e) => Go(((Place)((FrameworkElement)sender).DataContext).Path);
+    /// <summary>場所から再生する（最近見た動画など）。</summary>
+    public bool PlayPath(string path)
+    {
+        try { if (File.Exists(path)) { var v = VideoItem.FromFile(path); Play(v, Siblings(v)); return true; } }
+        catch (IOException x) { Store.Log("play " + path + ": " + x.Message); }
+        ShowToast("見つかりません。動かしたか、消したか、ドライブがつながっていないかもしれません。");
+        return false;
+    }
+
+    void Place_Click(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is not Button { DataContext: Place p }) return;
+        if (p.IsFile) PlayPath(p.Path); else Go(p.Path);
+    }
     void Place_Right(object sender, MouseButtonEventArgs e)
     {
-        var p = (Place)((FrameworkElement)sender).DataContext;
-        if (!p.Mine) return;
+        if ((e.OriginalSource as FrameworkElement)?.DataContext is not Place p || p.Path == Nav.Pc) return;
         e.Handled = true;
-        var m = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = PlacementMode.MousePoint };
-        var i = new MenuItem { Header = "登録をやめる（フォルダも動画も消えません）" };
-        i.Click += (_, _) => { Store.S.Folders.RemoveAll(x => Same(x, p.Path)); Store.Save(); LoadPlaces(); Render(); };
-        m.Items.Add(i);
+        var m = new ContextMenu { PlacementTarget = Places, Placement = PlacementMode.MousePoint };
+        void Add(string t, Action a) { var i = new MenuItem { Header = t }; i.Click += (_, _) => a(); m.Items.Add(i); }
+        Add(p.IsFile ? "エクスプローラーで場所を開く" : "エクスプローラーで開く", () => Explore(p.Path, p.IsFile));
+        if (p.Mine) Add("よく使う場所からはずす（フォルダも動画も消えません）", () => Star(p.Path));
         m.IsOpen = true;
     }
 
-    void Pin_Click(object sender, RoutedEventArgs e)
+    /// <summary>場所の欄に打ちこまれたとき。再生中にフォルダが入ったら、左の一覧で出す。</summary>
+    public void EnterPath(string text)
     {
-        if (Store.S.Folders.Contains(_dir, StringComparer.OrdinalIgnoreCase)) return;
-        Store.S.Folders.Add(_dir);
-        Store.Save();
-        LoadPlaces();
-        Render();
-        ShowToast("左の「登録したフォルダ」に加えました。右クリックで外せます。");
+        if (text.Trim() == "") { if (_player == null) Go(Nav.Pc); return; }
+        var t = Nav.Clean(text);
+        if (t == null) ShowToast("場所は、D:\\動画 のように、はじめから全部入れてください。");
+        else if (File.Exists(t)) { if (!Nav.Same(t, _player?.VideoPath)) OpenPaths(new[] { t }); }
+        else if (!Directory.Exists(t)) ShowToast($"「{t}」は見つかりません。");
+        else if (_player != null) _player.SideAt(t);
+        else Go(t);
     }
 
-    void Path_Key(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Escape) { e.Handled = true; Browser.Focus(); Render(); return; }
-        if (e.Key != Key.Return) return;
-        e.Handled = true;
-        var t = Environment.ExpandEnvironmentVariables(PathBox.Text.Trim().Trim('"'));
-        if (t == "") return;
-        Browser.Focus();
-        if (File.Exists(t)) OpenPaths(new[] { t });
-        else if (Path.IsPathFullyQualified(t)) Go(Path.GetFullPath(t));
-        else { ShowToast("場所は、D:\\動画 のように、はじめから全部入れてください。"); Render(); }
-    }
-    void Path_Focus(object sender, KeyboardFocusChangedEventArgs e) => Dispatcher.BeginInvoke(PathBox.SelectAll);
-
+    /// <summary>同じフォルダの動画（前・次の動画に使う）。</summary>
     static List<VideoItem> Siblings(VideoItem v)
     {
-        try
-        {
-            return Library.Sort(new DirectoryInfo(Path.GetDirectoryName(v.Path)!).EnumerateFiles().Where(f => Library.IsVideo(f.Name) && f.Length > 0)
-                .Select(f => new VideoItem(f.FullName, f.Length, f.LastWriteTime)), "name");
-        }
-        catch { return new() { v }; }
+        var (_, l, _) = Library.Read(Path.GetDirectoryName(v.Path)!);
+        return l.Any(x => Nav.Same(x.Path, v.Path)) ? Library.Sort(l) : new() { v };
     }
 
-    void Dots_Click(object sender, RoutedEventArgs e) { e.Handled = true; CardMenu((FrameworkElement)sender); }
-    void Card_Right(object sender, MouseButtonEventArgs e) { e.Handled = true; CardMenu((FrameworkElement)sender); }
+    void Row_Right(object sender, MouseButtonEventArgs e) { e.Handled = true; CardMenu((FrameworkElement)sender); }
 
     void CardMenu(FrameworkElement at)
     {
@@ -284,7 +268,9 @@ public partial class MainWindow : Window
         void Add(string t, Action a) { var i = new MenuItem { Header = t }; i.Click += (_, _) => a(); m.Items.Add(i); }
         if (at.DataContext is FolderItem f)
         {
+            Add("開く", () => Go(f.Path));
             Add("エクスプローラーで開く", () => Explore(f.Path, false));
+            if (_dir != Nav.Pc) Add(IsStar(f.Path) ? "よく使う場所からはずす" : "よく使う場所に入れる", () => Star(f.Path));
         }
         else if (at.DataContext is VideoItem v)
         {
@@ -308,14 +294,19 @@ public partial class MainWindow : Window
     void Explore_Click(object s, RoutedEventArgs e) => Explore(_dir, false);
     void Back_Click(object s, RoutedEventArgs e) => Back();
     void Up_Click(object s, RoutedEventArgs e) => Up();
-    void Back() { if (Search.Text != "") Search.Text = ""; else if (_back.Count > 0) Go(_back.Pop(), false); }
-    void Up() { if (_dir != Recent && ParentOf(_dir) is { } p) Go(p); }
-    void Refresh_Click(object s, RoutedEventArgs e) => Refresh();
-    void Refresh() { LoadPlaces(); Reload(); }
-    void Grid_Click(object s, RoutedEventArgs e) { Store.S.Pictures = true; Store.Save(); Render(); }
-    void List_Click(object s, RoutedEventArgs e) { Store.S.Pictures = false; Store.Save(); Render(); }
+    void Fwd_Click(object s, RoutedEventArgs e) => Fwd();
+    void Back() { if (Search.Text != "") Search.Text = ""; else if (_back.Count > 0) { _fwd.Push(_dir); Go(_back.Pop(), true); } }
+    void Fwd() { if (_fwd.Count > 0) { _back.Push(_dir); Go(_fwd.Pop(), true); } }
+    void Up() { if (Nav.Parent(_dir) is { } p) Go(p, false, _dir); }
+    void Refresh() { _ = LoadPlaces(); Reload(); }
 
-    void Col_Click(object s, RoutedEventArgs e) { Store.S.Sort = (string)((FrameworkElement)s).Tag; Store.Save(); Render(); }
+    void Col_Click(object s, RoutedEventArgs e)
+    {
+        var k = (string)((FrameworkElement)s).Tag;
+        Library.SortBy(k, k == Store.S.Sort ? Store.S.Desc != true : k != "name");
+        Render();
+        FocusList();
+    }
 
     /// <summary>見た目を変える。</summary>
     public void SetLook(string key)
@@ -344,7 +335,10 @@ public partial class MainWindow : Window
     {
         bool narrow = ActualWidth > 0 && ActualWidth / Store.S.Zoom < 720;
         Side.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
-        SearchBox.Width = narrow ? 120 : 210;
+        SearchBox.Width = narrow ? 130 : 230;
+        Resources["ColDate"] = new GridLength(narrow ? 0 : 150);
+        Resources["ColSize"] = new GridLength(narrow ? 0 : 84);
+        HDate.Visibility = HSize.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
     }
 
     void Zoom_Click(object s, RoutedEventArgs e)
@@ -375,18 +369,6 @@ public partial class MainWindow : Window
         {
             var i = new MenuItem { Header = $"{k.Name}（{k.Note}）", IsChecked = k == Look.Now };
             i.Click += (_, _) => SetLook(k.Key);
-            m.Items.Add(i);
-        }
-        m.IsOpen = true;
-    }
-
-    void Sort_Click(object s, RoutedEventArgs e)
-    {
-        var m = new ContextMenu { PlacementTarget = SortBtn, Placement = PlacementMode.Bottom };
-        foreach (var (k, l) in Sorts)
-        {
-            var i = new MenuItem { Header = l, IsChecked = Store.S.Sort == k };
-            i.Click += (_, _) => { Store.S.Sort = k; Store.Save(); Render(); };
             m.Items.Add(i);
         }
         m.IsOpen = true;
@@ -449,7 +431,6 @@ public partial class MainWindow : Window
         {
             if (!File.Exists(v.Path)) { ShowToast("動画のファイルが見つかりません。動かしたか、ドライブがつながっていないかもしれません。"); return; }
             _scroll[PageKey] = Sv?.VerticalOffset ?? 0;
-            Thumbs.Paused = true;
             await _leaving;
             if (_player == null)
             {
@@ -476,10 +457,12 @@ public partial class MainWindow : Window
         _leaving = Finish(p);
         Browser.Visibility = Visibility.Visible;
         _movedAt = DateTime.UtcNow;
-        // 関連付けなどで別のフォルダの動画を見ていたら、そのフォルダを開いて戻る
+        // 見ていた動画のあるフォルダへもどり、その動画を選んでおく
+        _sel = p.VideoPath;
         var at = Path.GetDirectoryName(p.VideoPath);
-        if (at != null && Search.Text == "" && _dir != Recent && !Same(at, _dir)) Go(at, _dir != "");
-        else Reload(false);
+        if (at != null && !Nav.Same(at, _dir) && !(Search.Text != "" && _files.Any(f => Nav.Same(f.Path, _sel)))) Go(at, false, _sel);
+        else Reload(null, true);
+        _ = LoadPlaces();
         Activate();
         if (message != null) ShowToast(message, 7);
         await _leaving;
@@ -490,7 +473,6 @@ public partial class MainWindow : Window
     {
         await p.CloseAsync();
         Root.Children.Remove(p);
-        if (_player == null) Thumbs.Paused = false;
     }
 
     public void OnDragOver(object s, DragEventArgs e)
@@ -508,20 +490,65 @@ public partial class MainWindow : Window
     public void OnKey(object sender, KeyEventArgs e)
     {
         if (_player != null) { _player.OnKey(e); return; }
-        if (PathBox.IsKeyboardFocused) return;
-        if (e.Key == Key.F5) { Refresh(); e.Handled = true; }
-        else if (e.Key == Key.System && e.SystemKey == Key.Up) { Up(); e.Handled = true; }
-        else if (e.Key == Key.System && e.SystemKey == Key.Left) { Back(); e.Handled = true; }
-        else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control) { Search.Focus(); Search.SelectAll(); e.Handled = true; }
-        else if (e.Key == Key.O && Keyboard.Modifiers == ModifierKeys.Control) { Open_Click(this, e); e.Handled = true; }
-        else if (e.Key == Key.Escape) { Search.Text = ""; e.Handled = true; }
-        else if (e.Key == Key.Back && !Search.IsKeyboardFocused) { Back(); e.Handled = true; }
+        if (Where.Editing) return;
+        var k = e.Key == Key.System ? e.SystemKey : e.Key;
+        bool alt = Keyboard.Modifiers == ModifierKeys.Alt, ctrl = Keyboard.Modifiers == ModifierKeys.Control, inQ = Search.IsKeyboardFocused;
+        e.Handled = true;
+        if (k == Key.F5) Refresh();
+        else if (alt && k == Key.Up) Up();
+        else if (alt && k == Key.Left) Back();
+        else if (alt && k == Key.Right) Fwd();
+        else if (ctrl && k == Key.L) Where.Edit();
+        else if (ctrl && k == Key.F) { Search.Focus(); Search.SelectAll(); }
+        else if (ctrl && k == Key.O) Open_Click(this, e);
+        else if (k == Key.Escape) { Search.Text = ""; Browser.Focus(); FocusList(); }
+        else if (k == Key.Back && !inQ) Up();
+        else if (k == Key.Return && !alt && List.Items.Count > 0) OpenRow((Card)(List.SelectedItem ?? List.Items[0]));
+        else if (k is Key.Down or Key.Up && (inQ || List.SelectedItem == null) && List.Items.Count > 0)
+        {
+            if (List.SelectedItem == null) List.SelectedIndex = 0;
+            Browser.Focus(); FocusList();
+        }
+        else e.Handled = false;
+    }
+
+    // ---------------------------------------------------------------- 見た動画の行き来（再生中の ← →）
+
+    readonly List<string> _hist = new();
+    int _histAt = -1;
+    public string? HistBack => _histAt > 0 ? _hist[_histAt - 1] : null;
+    public string? HistFwd => _histAt < _hist.Count - 1 ? _hist[_histAt + 1] : null;
+
+    public void AddHist(string path)
+    {
+        if (_histAt >= 0 && Nav.Same(_hist[_histAt], path)) return;
+        _hist.RemoveRange(_histAt + 1, _hist.Count - _histAt - 1);
+        _hist.Add(path);
+        if (_hist.Count > 50) _hist.RemoveAt(0);
+        _histAt = _hist.Count - 1;
+    }
+
+    public void HistGo(int d)
+    {
+        int i = _histAt + d;
+        if (_opening || i < 0 || i >= _hist.Count) return;
+        if (!File.Exists(_hist[i]))
+        {
+            _hist.RemoveAt(i);
+            if (d < 0) _histAt--;
+            ShowToast("見つかりません。動かしたか、消したか、ドライブがつながっていないかもしれません。");
+            _player?.ShowPath();
+            return;
+        }
+        _histAt = i; // 先に動かしておくと、開いたときに新しい記録が増えない
+        PlayPath(_hist[i]);
     }
 
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
         base.OnMouseDown(e);
-        if (_player == null && e.ChangedButton == MouseButton.XButton1) Back(); // マウスの「もどる」ボタン
+        if (_player == null && e.ChangedButton == MouseButton.XButton1) Back(); // マウスの「もどる」「進む」ボタン
+        else if (_player == null && e.ChangedButton == MouseButton.XButton2) Fwd();
     }
 
     // ---------------------------------------------------------------- 全画面・小さい窓

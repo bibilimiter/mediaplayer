@@ -1,0 +1,62 @@
+<UserControl x:Class="MediaPlayerWin.SidePanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="clr-namespace:MediaPlayerWin">
+  <Border x:Name="Frame" Background="{DynamicResource MenuBg}" BorderBrush="{DynamicResource MenuLine}" BorderThickness="1" CornerRadius="{DynamicResource RMenu}" Padding="4">
+    <DockPanel x:Name="Body">
+      <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource MenuLine}" BorderThickness="0,0,0,1" Padding="10,8,10,10">
+        <StackPanel>
+          <DockPanel>
+            <Button x:Name="BackBtn" Style="{StaticResource Btn}" Padding="7,5" MinHeight="32" Margin="0,0,5,0" Click="Back_Click" ToolTip="もどる"><l:LineIcon Kind="left2" Size="18"/></Button>
+            <Button x:Name="FwdBtn" Style="{StaticResource Btn}" Padding="7,5" MinHeight="32" Margin="0,0,5,0" Click="Fwd_Click" ToolTip="進む"><l:LineIcon Kind="right2" Size="18"/></Button>
+            <Button x:Name="UpBtn" Style="{StaticResource Btn}" Padding="7,5" MinHeight="32" Margin="0,0,10,0" Click="Up_Click" ToolTip="1つ上のフォルダ"><l:LineIcon Kind="up" Size="18"/></Button>
+            <TextBlock x:Name="Where" VerticalAlignment="Center" Foreground="{DynamicResource Sub}" TextTrimming="CharacterEllipsis"/>
+          </DockPanel>
+          <DockPanel Margin="0,8,0,0">
+            <Button x:Name="DirBtn" DockPanel.Dock="Right" Style="{StaticResource Btn}" Padding="9,4" MinHeight="32" Margin="5,0,0,0" Click="Dir_Click" ToolTip="逆の順にする"/>
+            <Button x:Name="SortBtn" DockPanel.Dock="Right" Style="{StaticResource Btn}" Padding="12,4" MinHeight="32" Margin="8,0,0,0" Click="Sort_Click" ToolTip="並べる項目を変える"/>
+            <Border Background="{DynamicResource Field}" BorderBrush="{DynamicResource BtnLine}" BorderThickness="1" CornerRadius="{DynamicResource RField}" Height="32">
+              <DockPanel>
+                <l:LineIcon Kind="search" Size="16" Margin="11,0,0,0" Foreground="{DynamicResource Sub}"/>
+                <Grid>
+                  <TextBlock x:Name="Hint" Text="この中で探す" Foreground="{DynamicResource Sub}" Margin="10,0,4,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                  <TextBox x:Name="Q" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource Text}" CaretBrush="{DynamicResource Text}" Padding="6,0" VerticalContentAlignment="Center" TextChanged="Q_Changed"/>
+                </Grid>
+              </DockPanel>
+            </Border>
+          </DockPanel>
+        </StackPanel>
+      </Border>
+      <Border DockPanel.Dock="Left" Width="{Binding ElementName=Body, Path=Tag}" BorderBrush="{DynamicResource MenuLine}" BorderThickness="0,0,1,0">
+        <ItemsControl x:Name="Tree" Style="{DynamicResource Rows}" Button.Click="Tree_Click" Margin="4,0,0,4"/>
+      </Border>
+      <Grid>
+        <TextBlock x:Name="Msg" Foreground="{DynamicResource Sub}" Margin="18" TextWrapping="Wrap"/>
+        <ItemsControl x:Name="Files" Style="{DynamicResource Rows}" Button.Click="Files_Click" Margin="4,4,0,4">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Button Style="{StaticResource Btn}" ToolTip="{Binding Tip}" ToolTipService.InitialShowDelay="900">
+                <Button.Template>
+                  <ControlTemplate TargetType="Button">
+                    <Border x:Name="b" Background="#01000000" BorderBrush="Transparent" BorderThickness="3,0,0,0" CornerRadius="{DynamicResource RSel}" Padding="7,0,10,0" Height="32" TextElement.Foreground="{DynamicResource Text}">
+                      <DockPanel>
+                        <l:SysIcon Key="{Binding Icon}" Margin="0,0,9,0"/>
+                        <TextBlock x:Name="p" DockPanel.Dock="Right" Text="{Binding SeenShort}" FontSize="12.5" Foreground="{DynamicResource Sub}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                        <l:MidTrim Head="{Binding Head}" Tail="{Binding Tail}" VerticalAlignment="Center"/>
+                      </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <DataTrigger Binding="{Binding Done}" Value="True"><Setter TargetName="p" Property="Foreground" Value="#34D399"/></DataTrigger>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource RowHi}"/></Trigger>
+                      <DataTrigger Binding="{Binding On}" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource SelBg}"/><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="b" Property="TextElement.Foreground" Value="{DynamicResource SelFg}"/></DataTrigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Button.Template>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </Grid>
+    </DockPanel>
+  </Border>
+</UserControl>
