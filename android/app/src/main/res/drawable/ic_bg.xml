@@ -1,0 +1,8 @@
+<!-- Windows 版のアイコン（ナイト）と同じ色。見えるのは中央の 72 の部分 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M0,0 H108 V108 H0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="23.59" android:startY="23.59" android:endX="84.41" android:endY="84.41" android:startColor="#22D0FF" android:endColor="#9A4BFF" />
+        </aapt:attr>
+    </path>
+</vector>
