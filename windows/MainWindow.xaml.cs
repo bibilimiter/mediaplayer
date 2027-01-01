@@ -425,7 +425,12 @@ public partial class MainWindow : Window
 
     public async void Play(VideoItem v, List<VideoItem> list, bool fromStart = false)
     {
-        if (_opening) return;
+        if (_opening)
+        {
+            // 再生の準備を待っている間に別の動画を開いたら、準備ができてからそちらを開く
+            if (!Vlc.Ready.IsCompleted) _next = Nav.Same(_player?.VideoPath, v.Path) ? null : () => Play(v, list, fromStart);
+            return;
+        }
         _opening = true;
         try
         {
@@ -442,11 +447,14 @@ public partial class MainWindow : Window
             await _player.Open(v, list, fromStart);
         }
         finally { _opening = false; }
+        if (_next is { } next) { _next = null; if (!_closing) next(); }
     }
+    Action? _next;
 
     public async Task BackToList(string? message = null)
     {
         if (_player == null) return;
+        _next = null;
         // 再生を止めるのに少しかかることがあるので、先に一覧を見せて、片付けは裏でする
         var p = _player;
         _player = null;

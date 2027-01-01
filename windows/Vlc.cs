@@ -16,9 +16,45 @@ public static class Vlc
     /// <summary>一覧の絵とプレビュー用。これを持ち続けることで、再生を始めるときの部品の読みこみも1回で済む。</summary>
     public static LibVLC Quiet { get; private set; } = null!;
 
-    public static void Init()
+    static readonly Lazy<Task<bool>> Loading = new(() => Task.Run(Init));
+    /// <summary>
+    /// 再生の部品の準備。数百個の部品を調べるので時間がかかることがあり、画面を先に出して裏で行う。
+    /// はじめて呼ばれたときに始まる。終われば true、部品が無いなどで失敗したら false。再生に使う前に必ずこれを待つこと。
+    /// </summary>
+    public static Task<bool> Ready => Loading.Value;
+
+    static bool Init()
     {
-        Core.Initialize(Path.Combine(AppContext.BaseDirectory, "libvlc", "win-x64"));
+        try
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            Load();
+            Store.Log($"start: 再生の準備 {sw.ElapsedMilliseconds} ms（早見表{(File.Exists(Path.Combine(Parts, "plugins", "plugins.dat")) ? "あり" : "なし")}）");
+            return true;
+        }
+        catch (Exception x) { Store.Log(x.ToString()); return false; }
+    }
+
+    static string Parts => Path.Combine(AppContext.BaseDirectory, "libvlc", "win-x64");
+
+    /// <summary>
+    /// 部品の早見表（plugins.dat）を作る。組み立ての最後に1回だけ行う（MediaPlayerWin.csproj）。
+    /// 部品の更新時刻と大きさも書かれるので、部品を入れかえたら作り直す。合わない部品は、早見表なしと同じように読まれるだけで、害はない。
+    /// </summary>
+    public static bool MakeCache()
+    {
+        try
+        {
+            Core.Initialize(Parts);
+            new LibVLC("--quiet", "--reset-plugins-cache").Dispose();
+            return File.Exists(Path.Combine(Parts, "plugins", "plugins.dat"));
+        }
+        catch (Exception x) { Store.Log("cache: " + x); return false; }
+    }
+
+    static void Load()
+    {
+        Core.Initialize(Parts);
         Quiet = new LibVLC("--no-audio", "--no-spu", "--no-osd", "--no-stats", "--avcodec-hw=none", "--no-sub-autodetect-file", "--no-video-title-show");
         Quiet.Log += (_, _) => { };
     }

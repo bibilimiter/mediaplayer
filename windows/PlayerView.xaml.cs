@@ -109,7 +109,7 @@ public partial class PlayerView : UserControl
         ClosePanel();
         double at = !fromStart && !_rec.Done && _rec.Pos > 5 ? _rec.Pos : 0;
         await Start(at);
-        if (_closed) return;
+        if (_closed || _item != v) return;
         _win.AddHist(v.Path);
         ShowPath();
         Side.Playing(v.Path);
@@ -144,6 +144,10 @@ public partial class PlayerView : UserControl
         var path = _item.Path;
         _disc = await Task.Run(() => Vlc.Disc(path));
         if (_closed || gen != _gen) return;
+        if (!Vlc.Ready.IsCompleted) LoadingText.Text = "再生の準備をしています…"; // アプリを開いた直後だけ
+        if (!await Vlc.Ready || _closed || gen != _gen) return;
+        LoadingText.Text = "読みこみ中…";
+        _openedAt = _lastSave = DateTime.UtcNow;
 
         Vlc.Playing();
         _vlc = Vlc.ForPlayback();

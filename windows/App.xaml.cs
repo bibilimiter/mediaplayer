@@ -13,6 +13,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args is ["--make-cache"]) { Shutdown(Vlc.MakeCache() ? 0 : 1); return; } // 組み立てのときだけ使う
         // 吹き出しが、開いたまま残らないようにする
         System.Windows.Controls.ToolTipService.ShowDurationProperty.OverrideMetadata(typeof(FrameworkElement), new FrameworkPropertyMetadata(4000));
         // 2つめを開いたときは、先に開いている方に動画を渡して終わる（記録の取り合いを防ぐ）
@@ -29,19 +30,24 @@ public partial class App : Application
 
         Store.Load();
         Look.Apply(Store.S.Look);
-        try { Vlc.Init(); }
-        catch (Exception x)
-        {
-            Store.Log(x.ToString());
-            MessageBox.Show("再生の部品（libvlc フォルダ）が見つかりません。\nzip の中身を、フォルダごと全部取り出してから開いてください。", "MediaPlayer");
-            Shutdown();
-            return;
-        }
         var w = new MainWindow();
         MainWindow = w;
+        // 画面が出てから、再生の部品の準備を裏で始める（同時に始めると、画面の方も遅くなる）
+        w.ContentRendered += (_, _) =>
+        {
+            Store.Log($"start: 画面が出るまで {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds:0} ms");
+            _ = Prepare();
+        };
         w.Show();
         if (Vlc.CrashedLastTime()) w.ShowToast("前に再生中に止まったので、グラフィックボードを使わない再生に切りかえました。\n再生画面の歯車（設定）でもどせます。", 10);
         if (e.Args.Length > 0) w.OpenPaths(e.Args);
+    }
+
+    async Task Prepare()
+    {
+        if (await Vlc.Ready) return;
+        MessageBox.Show("再生の部品（libvlc フォルダ）が見つかりません。\nzip の中身を、フォルダごと全部取り出してから開いてください。", "MediaPlayer");
+        Shutdown();
     }
 
     /// <summary>シークバーの色を変える（開いている画面にもすぐ出る）。</summary>
