@@ -8,5 +8,4 @@
         <item name="android:windowLayoutInDisplayCutoutMode">always</item>
     </style>
     <color name="bg">#10131F</color>
-    <color name="icon_bg">#1C2233</color>
 </resources>
